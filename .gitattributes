@@ -1,0 +1,12 @@
+# ---------------------------------------------------------------------------
+# Spid3r source files (.mt)
+#
+# Linguist (the library GitHub uses for language stats + highlighting) maps
+# .mt to Mathematica by default. That is wrong for this repository, so the
+# mapping is overridden here.
+#
+# Note: linguist-language only accepts languages already registered with
+# Linguist. A custom value such as "Spid3r" would be silently ignored, so the
+# closest available grammar (JavaScript) is used instead.
+# ---------------------------------------------------------------------------
+*.mt linguist-language=JavaScript
