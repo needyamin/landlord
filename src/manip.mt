@@ -5,6 +5,7 @@
 
 import "core" as core;
 import { NDArray } from "core";
+import "indexing" as ix;
 
 // ---------------------------------------------------------------------------
 // shape transforms
@@ -347,41 +348,30 @@ public fn stack(arrays: list, axis: int = 0) {
     return concatenate(lifted, 0);
 }
 
-/// Split into `n` equal parts along axis 0 (throws when not divisible).
-public fn split(a, n: int) {
+/// Split into `n` equal parts along `axis` (default 0; throws when the axis
+/// length does not divide evenly).
+public fn split(a, n: int, axis: int = 0) {
     core.check_array_pub("split", a);
     if n <= 0 {
         throw "split: n must be positive";
     }
-    let rows = a.shape[0];
-    if rows % n != 0 {
-        throw "split: " + string(rows) + " rows do not divide into " + string(n) + " equal parts";
+    let info = axis_dims("split", a.shape, axis);
+    let ax = info[0];
+    let len = info[2];
+    if len % n != 0 {
+        throw "split: " + string(len) + " entries do not divide into " + string(n) + " equal parts";
     }
-    let chunk_rows = rows / n;
-    let row_len = 1;
-    let k = 1;
-    while k < len(a.shape) {
-        row_len *= a.shape[k];
-        k += 1;
-    }
+    let chunk = len / n;
     let parts = list();
     let p = 0;
     while p < n {
-        let data = list();
-        let start = p * chunk_rows * row_len;
-        let j = 0;
-        while j < chunk_rows * row_len {
-            data.push(a.data[start + j]);
-            j += 1;
-        }
-        let dims = list();
-        dims.push(chunk_rows);
-        k = 1;
-        while k < len(a.shape) {
-            dims.push(a.shape[k]);
+        let idxs = list();
+        let k = 0;
+        while k < chunk {
+            idxs.push(p * chunk + k);
             k += 1;
         }
-        parts.push(new NDArray(dims, data, a.dtype));
+        parts.push(ix.take_axis(a, idxs, ax));
         p += 1;
     }
     return parts;
@@ -464,11 +454,45 @@ public fn tile(a, reps: list) {
     return new NDArray(out_shape, data, a.dtype);
 }
 
-/// Repeat each element `n` times (1-D).
-public fn repeat(a, n: int) {
+/// Repeat each element `n` times. With `axis`, repeats each slice along that
+/// axis (null = flatten, the 1-D behaviour).
+public fn repeat(a, n: int, axis = null) {
     core.check_array_pub("repeat", a);
     if n < 0 {
         throw "repeat: n must be >= 0";
+    }
+    if axis != null {
+        let info = axis_dims("repeat", a.shape, axis);
+        let ax = info[0];
+        let outer = info[1];
+        let len = info[2];
+        let inner = info[3];
+        let out_shape = core.copy_list(a.shape);
+        out_shape[ax] = len * n;
+        let data = list();
+        let z = 0;
+        while z < outer * len * n * inner {
+            data.push(0.0);
+            z += 1;
+        }
+        let o = 0;
+        while o < outer {
+            let i = 0;
+            while i < inner {
+                let k = 0;
+                while k < len {
+                    let r = 0;
+                    while r < n {
+                        data[(o * (len * n) + k * n + r) * inner + i] = a.data[(o * len + k) * inner + i];
+                        r += 1;
+                    }
+                    k += 1;
+                }
+                i += 1;
+            }
+            o += 1;
+        }
+        return new NDArray(out_shape, data, a.dtype);
     }
     let data = list();
     let i = 0;
@@ -487,10 +511,66 @@ public fn repeat(a, n: int) {
 // padding / flipping / rolling
 // ---------------------------------------------------------------------------
 
-/// Pad with a constant value on every side. pads[k] = (before, after) for
-/// axis k; a single int pads all axes uniformly.
-public fn pad(a, pads, value) {
+// Map an out-of-range coordinate back into [0, n) for the padding modes.
+fn fold_index(i: int, n: int, mode: string) -> int {
+    if n <= 1 {
+        return 0;
+    }
+    if mode == "edge" {
+        if i < 0 {
+            return 0;
+        }
+        if i >= n {
+            return n - 1;
+        }
+        return i;
+    }
+    if mode == "wrap" {
+        let r = i % n;
+        if r < 0 {
+            r += n;
+        }
+        return r;
+    }
+    let period = 2 * n - 2;
+    if mode == "symmetric" {
+        period = 2 * n;
+    }
+    let r = i % period;
+    if r < 0 {
+        r += period;
+    }
+    if mode == "reflect" {
+        if r >= n {
+            r = period - r;
+        }
+        return r;
+    }
+    // symmetric
+    if r >= n {
+        r = period - 1 - r;
+    }
+    return r;
+}
+
+/// Pad on every side. pads[k] = (before, after) for axis k; a single int
+/// pads all axes uniformly.
+///
+/// mode: "constant" (default, uses `value`) | "edge" | "reflect" |
+/// "symmetric" | "wrap" — the numpy padding modes.
+public fn pad(a, pads, value, mode: string = "constant") {
     core.check_array_pub("pad", a);
+    if mode != "constant" {
+        if mode != "edge" {
+            if mode != "reflect" {
+                if mode != "symmetric" {
+                    if mode != "wrap" {
+                        throw "pad: unknown mode '" + mode + "' (constant/edge/reflect/symmetric/wrap)";
+                    }
+                }
+            }
+        }
+    }
     let nd = len(a.shape);
     let before = list();
     let after = list();
@@ -541,14 +621,18 @@ public fn pad(a, pads, value) {
         k = 0;
         while k < nd {
             let src_i = idx[k] - before[k];
-            if src_i < 0 {
-                inside = false;
-            }
-            if src_i >= a.shape[k] {
-                inside = false;
-            }
-            if inside {
-                src_off += src_i * src_strides[k];
+            if mode == "constant" {
+                if src_i < 0 {
+                    inside = false;
+                }
+                if src_i >= a.shape[k] {
+                    inside = false;
+                }
+                if inside {
+                    src_off += src_i * src_strides[k];
+                }
+            } else {
+                src_off += fold_index(src_i, a.shape[k], mode) * src_strides[k];
             }
             k += 1;
         }
@@ -586,10 +670,10 @@ public fn flipud(a) {
     return flip_axis(a, 0);
 }
 
-/// Reverse along axis 0.
-public fn flip(a) {
+/// Reverse along `axis` (default 0; fliplr/flipud cover the 2-D cases).
+public fn flip(a, axis: int = 0) {
     core.check_array_pub("flip", a);
-    return flip_axis(a, 0);
+    return flip_axis(a, axis);
 }
 
 fn flip_axis(a, axis: int) {
@@ -635,34 +719,39 @@ fn flip_axis(a, axis: int) {
     return new NDArray(out_shape, data, a.dtype);
 }
 
-/// Circular shift by `shift` positions along axis 0.
-public fn roll(a, shift: int) {
+/// Circular shift by `shift` positions along `axis` (default 0).
+public fn roll(a, shift: int, axis: int = 0) {
     core.check_array_pub("roll", a);
-    let n = a.shape[0];
+    let info = axis_dims("roll", a.shape, axis);
+    let outer = info[1];
+    let n = info[2];
+    let inner = info[3];
     if n == 0 {
         return a.copy();
     }
-    let s = shift % n;
-    if s < 0 {
-        s += n;
-    }
-    let row_len = 1;
-    let k = 1;
-    while k < len(a.shape) {
-        row_len *= a.shape[k];
-        k += 1;
+    let sft = shift % n;
+    if sft < 0 {
+        sft += n;
     }
     let data = list();
-    let r = 0;
-    while r < n {
-        let src_row = (r - s + n) % n;
-        let base = src_row * row_len;
-        let j = 0;
-        while j < row_len {
-            data.push(a.data[base + j]);
-            j += 1;
+    let z = 0;
+    while z < len(a.data) {
+        data.push(a.data[z]);
+        z += 1;
+    }
+    let o = 0;
+    while o < outer {
+        let i = 0;
+        while i < inner {
+            let k = 0;
+            while k < n {
+                let src = (k - sft + n) % n;
+                data[(o * n + k) * inner + i] = a.data[(o * n + src) * inner + i];
+                k += 1;
+            }
+            i += 1;
         }
-        r += 1;
+        o += 1;
     }
     return new NDArray(core.copy_list(a.shape), data, a.dtype);
 }
@@ -877,8 +966,11 @@ public fn moveaxis(a, src: int, dst: int) {
 }
 
 /// Take elements at the given integer indices along axis 0 (1-D: elements).
-public fn take(a, indices) {
+public fn take(a, indices, axis = null) {
     core.check_array_pub("take", a);
+    if axis != null {
+        return ix.take_axis(a, indices, axis);
+    }
     let idx_arr = indices;
     if not core.is_array(idx_arr) {
         idx_arr = core.array(indices, null);
@@ -949,8 +1041,11 @@ public fn take(a, indices) {
 }
 
 /// Compress: keep elements/rows where mask is true (1-D mask on axis 0).
-public fn compress(a, mask) {
+public fn compress(a, mask, axis = null) {
     core.check_array_pub("compress", a);
+    if axis != null {
+        return ix.compress_axis(a, mask, axis);
+    }
     let m = mask;
     if not core.is_array(m) {
         m = core.array(mask, null);
@@ -1024,25 +1119,61 @@ public fn count_nonzero(a) -> int {
 }
 
 // ---------------------------------------------------------------------------
+// axis plumbing
+// ---------------------------------------------------------------------------
+
+/// Resolve `axis` (null = last) into (axis, outer, n, inner) for a shape.
+fn axis_dims(who: string, shape: list, axis) -> list {
+    let nd = len(shape);
+    if nd == 0 {
+        throw who + ": requires at least one dimension";
+    }
+    let ax = axis;
+    if ax == null {
+        ax = nd - 1;
+    }
+    if type_of(ax) != "int" {
+        throw who + ": axis must be an integer or null";
+    }
+    if ax < 0 {
+        ax += nd;
+    }
+    if ax < 0 {
+        throw who + ": axis " + string(axis) + " is out of range";
+    }
+    if ax >= nd {
+        throw who + ": axis " + string(axis) + " is out of range";
+    }
+    let outer = 1;
+    let i = 0;
+    while i < ax {
+        outer *= shape[i];
+        i += 1;
+    }
+    let n = shape[ax];
+    let inner = 1;
+    i = ax + 1;
+    while i < nd {
+        inner *= shape[i];
+        i += 1;
+    }
+    return list(ax, outer, n, inner);
+}
+
+// ---------------------------------------------------------------------------
 // ordering
 // ---------------------------------------------------------------------------
 
-/// Indices that would sort the 1-D array (ascending). Ties keep original
-/// order (stable).
-public fn argsort(a, descending: bool = false) {
-    core.check_array_pub("argsort", a);
-    if len(a.shape) != 1 {
-        throw "argsort: only 1-D arrays are supported";
-    }
-    let n = a.shape[0];
+/// Stable index order of a plain list of values.
+fn argsort_list(vals: list, desc: bool) -> list {
+    let n = len(vals);
     let pairs = list();
     let i = 0;
     while i < n {
-        pairs.push(list(a.data[i], i));
+        pairs.push(list(vals[i], i));
         i += 1;
     }
-    let desc = descending;
-    let sorted_pairs = pairs.sorted_by(fn(p, q) {
+    let sp = pairs.sorted_by(fn(p, q) {
         let x = p[0];
         let y = q[0];
         if desc {
@@ -1066,23 +1197,102 @@ public fn argsort(a, descending: bool = false) {
         }
         return 0;
     });
-    let data = list();
+    let out = list();
     let k = 0;
-    while k < len(sorted_pairs) {
-        data.push(sorted_pairs[k][1]);
+    while k < len(sp) {
+        out.push(sp[k][1]);
         k += 1;
     }
-    return new NDArray(list(n), data, "int");
+    return out;
 }
 
-/// Sorted copy of a 1-D array (ascending by default).
-public fn sort(a, descending: bool = false) {
-    core.check_array_pub("sort", a);
-    if len(a.shape) != 1 {
-        throw "sort: only 1-D arrays are supported; use sort_rows for 2-D";
+/// Indices that would sort `a` along `axis` (null = last axis).
+public fn argsort(a, descending: bool = false, axis = null) {
+    core.check_array_pub("argsort", a);
+    let nd = len(a.shape);
+    if nd == 1 {
+        if axis != null {
+            let ax = axis;
+            if ax < 0 {
+                ax += 1;
+            }
+            if ax != 0 {
+                throw "argsort: axis out of range for a 1-D array";
+            }
+        }
+        return new NDArray(list(a.shape[0]), argsort_list(core.copy_list(a.data), descending), "int");
     }
-    let order = argsort(a, descending);
-    return take(a, order);
+    let info = axis_dims("argsort", a.shape, axis);
+    let outer = info[1];
+    let n = info[2];
+    let inner = info[3];
+    let data = list();
+    let z = 0;
+    while z < len(a.data) {
+        data.push(0);
+        z += 1;
+    }
+    let o = 0;
+    while o < outer {
+        let i = 0;
+        while i < inner {
+            let vals = list();
+            let k = 0;
+            while k < n {
+                vals.push(a.data[(o * n + k) * inner + i]);
+                k += 1;
+            }
+            let order = argsort_list(vals, descending);
+            let k2 = 0;
+            while k2 < n {
+                data[(o * n + k2) * inner + i] = order[k2];
+                k2 += 1;
+            }
+            i += 1;
+        }
+        o += 1;
+    }
+    return new NDArray(core.copy_list(a.shape), data, "int");
+}
+
+/// Sorted copy along `axis` (null = last axis; 1-D arrays sort normally).
+public fn sort(a, descending: bool = false, axis = null) {
+    core.check_array_pub("sort", a);
+    let nd = len(a.shape);
+    if nd == 1 {
+        return take(a, argsort(a, descending, null));
+    }
+    let info = axis_dims("sort", a.shape, axis);
+    let outer = info[1];
+    let n = info[2];
+    let inner = info[3];
+    let data = list();
+    let z = 0;
+    while z < len(a.data) {
+        data.push(a.data[z]);
+        z += 1;
+    }
+    let o = 0;
+    while o < outer {
+        let i = 0;
+        while i < inner {
+            let vals = list();
+            let k = 0;
+            while k < n {
+                vals.push(a.data[(o * n + k) * inner + i]);
+                k += 1;
+            }
+            let order = argsort_list(vals, descending);
+            let k2 = 0;
+            while k2 < n {
+                data[(o * n + k2) * inner + i] = vals[order[k2]];
+                k2 += 1;
+            }
+            i += 1;
+        }
+        o += 1;
+    }
+    return new NDArray(core.copy_list(a.shape), data, a.dtype);
 }
 
 /// Sort the rows of a 2-D array by the values in column `col` (stable).
@@ -1201,13 +1411,155 @@ public fn unique_with_counts(a) {
     ));
 }
 
-/// Distinct values of a 1-D array, sorted ascending.
-public fn unique(a) {
-    let res = unique_with_counts(a);
-    if res.is_err() {
-        return res;
+/// Distinct values of a 1-D array, sorted ascending. With `axis`, distinct
+/// slices along that axis (unique rows for axis 0), sorted lexicographically.
+public fn unique(a, axis = null) {
+    core.check_array_pub("unique", a);
+    if axis == null {
+        let res = unique_with_counts(a);
+        if res.is_err() {
+            return res;
+        }
+        return ok(res.unwrap()["values"]);
     }
-    return ok(res.unwrap()["values"]);
+    let info = axis_dims("unique", a.shape, axis);
+    let ax = info[0];
+    let before = info[1];
+    let n = info[2];
+    let after = info[3];
+    // an "element" is the sub-array at one axis coordinate: before * after
+    // values, in row-major order over the remaining dimensions
+    let width = before * after;
+    let seen = map();
+    let slices = list();
+    let k = 0;
+    while k < n {
+        let key = "";
+        let vals = list();
+        let b = 0;
+        while b < before {
+            let a2 = 0;
+            while a2 < after {
+                let v = core.to_float_safe(a.data[(b * n + k) * after + a2]);
+                if v == 0.0 {
+                    v = 0.0;
+                }
+                key = key + string(v) + "|";
+                vals.push(a.data[(b * n + k) * after + a2]);
+                a2 += 1;
+            }
+            b += 1;
+        }
+        if not seen.has(key) {
+            seen.set(key, true);
+            slices.push(vals);
+        }
+        k += 1;
+    }
+    let ordered = slices.sorted_by(fn(x, y) {
+        let j = 0;
+        while j < len(x) {
+            let xf = core.to_float_safe(x[j]);
+            let yf = core.to_float_safe(y[j]);
+            if xf < yf {
+                return -1;
+            }
+            if xf > yf {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    });
+    let count = len(ordered);
+    let out_shape = core.copy_list(a.shape);
+    out_shape[ax] = count;
+    let data = list();
+    let z = 0;
+    while z < before * count * after {
+        data.push(0.0);
+        z += 1;
+    }
+    let b2 = 0;
+    while b2 < before {
+        let u = 0;
+        while u < count {
+            let a3 = 0;
+            while a3 < after {
+                data[(b2 * count + u) * after + a3] = ordered[u][b2 * after + a3];
+                a3 += 1;
+            }
+            u += 1;
+        }
+        b2 += 1;
+    }
+    return ok(new NDArray(out_shape, data, a.dtype));
+}
+
+/// Apply a closure to every 1-D slice along `axis` (null = last axis).
+///
+/// The closure receives a list of values and returns one scalar, so the
+/// result has one fewer dimension. For elementwise work use `map_fn`.
+public fn apply_along_axis(a, fn_1, axis = null) {
+    core.check_array_pub("apply_along_axis", a);
+    let info = axis_dims("apply_along_axis", a.shape, axis);
+    let ax = info[0];
+    let outer = info[1];
+    let n = info[2];
+    let inner = info[3];
+    let out_shape = list();
+    let k = 0;
+    while k < len(a.shape) {
+        if k != ax {
+            out_shape.push(a.shape[k]);
+        }
+        k += 1;
+    }
+    let data = list();
+    let saw_float = false;
+    let saw_int = false;
+    let saw_bool = false;
+    let o = 0;
+    while o < outer {
+        let i = 0;
+        while i < inner {
+            let vals = list();
+            let j = 0;
+            while j < n {
+                vals.push(a.data[(o * n + j) * inner + i]);
+                j += 1;
+            }
+            let r = fn_1(vals);
+            let t = type_of(r);
+            if t == "float" {
+                saw_float = true;
+            } elif t == "int" {
+                saw_int = true;
+            } elif t == "bool" {
+                saw_bool = true;
+            } else {
+                throw "apply_along_axis: closure must return a number or bool";
+            }
+            data.push(r);
+            i += 1;
+        }
+        o += 1;
+    }
+    let dt = "float";
+    if saw_float {
+        dt = "float";
+    } elif saw_int {
+        dt = "int";
+    } elif saw_bool {
+        dt = "bool";
+    }
+    if len(out_shape) == 0 {
+        if len(data) == 0 {
+            return nan();
+        }
+        return data[0];
+    }
+    return new NDArray(out_shape, data, dt);
 }
 
 /// True when every element of a appears in b (1-D sets).
@@ -1431,4 +1783,71 @@ public fn delete_at(a, index: int) {
     }
     let out = new NDArray(list(n - 1), data, a.dtype);
     return ok(map("array", out, "removed", removed));
+}
+
+// ---------------------------------------------------------------------------
+// chunked processing (memory-bounded)
+// ---------------------------------------------------------------------------
+
+/// Apply a closure to consecutive chunks of the flat buffer and collect one
+/// scalar per chunk. Keeps peak memory at one chunk instead of a full copy.
+public fn chunked_apply(a, chunk_size: int, fn_1) {
+    core.check_array_pub("chunked_apply", a);
+    if chunk_size <= 0 {
+        throw "chunked_apply: chunk_size must be positive";
+    }
+    let n = len(a.data);
+    let out = list();
+    let start = 0;
+    while start < n {
+        let end = start + chunk_size;
+        let stop = end;
+        if stop > n {
+            stop = n;
+        }
+        let buf = list();
+        let i = start;
+        while i < stop {
+            buf.push(a.data[i]);
+            i += 1;
+        }
+        out.push(fn_1(new NDArray(list(len(buf)), buf, a.dtype)));
+        start = stop;
+    }
+    let dt = "float";
+    if len(out) > 0 {
+        if type_of(out[0]) == "int" {
+            dt = "int";
+        } elif type_of(out[0]) == "bool" {
+            dt = "bool";
+        }
+    }
+    return new NDArray(list(len(out)), out, dt);
+}
+
+/// Fold a two-argument closure over consecutive chunks:
+///   chunked_fold(a, 100000, 0.0, fn(acc, chunk) { ... })
+public fn chunked_fold(a, chunk_size: int, init, fn_2) {
+    core.check_array_pub("chunked_fold", a);
+    if chunk_size <= 0 {
+        throw "chunked_fold: chunk_size must be positive";
+    }
+    let n = len(a.data);
+    let acc = init;
+    let start = 0;
+    while start < n {
+        let stop = start + chunk_size;
+        if stop > n {
+            stop = n;
+        }
+        let buf = list();
+        let i = start;
+        while i < stop {
+            buf.push(a.data[i]);
+            i += 1;
+        }
+        acc = fn_2(acc, new NDArray(list(len(buf)), buf, a.dtype));
+        start = stop;
+    }
+    return acc;
 }

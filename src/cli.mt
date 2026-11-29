@@ -209,6 +209,7 @@ fn cmd_selftest() {
     test_core();
     test_ops();
     test_manip();
+    test_axis();
     test_indexing();
     test_reduce();
     test_linalg();
@@ -541,6 +542,149 @@ fn test_dataframe() {
     let jback = ll.read_json_df("selftest_tmp.json");
     check_eq("df json read shape", string(jback.unwrap().shape()), "[1, 3]");
     check_eq("json_stringify", ll.json_stringify(map("a", list(1, 2.5, "x", true, null))), "{\"a\":[1,2.5,\"x\",true,null]}");
+    // csv options
+    let qf = ll.dataframe(map("a", list("x,y", "say \"hi\""), "b", list(1.5, null)));
+    qf.to_csv("selftest_tmp.csv", true);
+    let qb = ll.read_csv_df("selftest_tmp.csv").unwrap();
+    check_eq("csv quoted roundtrip", qb.at(0, "a"), "x,y");
+    check_eq("csv escaped quotes", qb.at(1, "a"), "say \"hi\"");
+    check_eq("csv index column", qb.has_col("index"), "true");
+    check_eq("csv null roundtrip", string(qb.at(1, "b")), "null");
+    let qn = ll.read_csv_df("selftest_tmp.csv", ",", true, null, null, 0, 1).unwrap();
+    check_eq("csv nrows", qn.row_count(), "1");
+    let qs = ll.read_csv_df("selftest_tmp.csv", ",", true, "string").unwrap();
+    check_eq("csv dtype string", type_of(qs.at(0, "b")), "string");
+    let qna = ll.read_csv_df("selftest_tmp.csv", ",", true, null, list("x,y")).unwrap();
+    check_eq("csv na_values", string(qna.at(0, "a")), "null");
+    // reshape: wide <-> long
+    let wide2 = ll.dataframe(map("city", list("x", "y"), "jan", list(1.0, 2.0), "feb", list(3.0, 4.0)));
+    let lng = wide2.melt(list("city"));
+    check_eq("melt shape", string(lng.shape()), "[4, 3]");
+    check_eq("melt cols", string(lng.col_names), "[city, variable, value]");
+    check_eq("melt first row", string(lng.row_values()[0]), "[x, jan, 1.0]");
+    let wide3 = lng.unstack("city", "variable", "value").unwrap();
+    check_eq("unstack shape", string(wide3.shape()), "[2, 3]");
+    check_eq("unstack roundtrip", string(wide3.row_values()), "[[x, 1.0, 3.0], [y, 2.0, 4.0]]");
+    let stk = wide2.stack();
+    check_eq("stack rows", stk.row_count(), "6");
+    check_eq("stack roundtrip", string(stk.unstack("index", "variable", "value").unwrap().row_values()), "[[0, x, 1.0, 3.0], [1, y, 2.0, 4.0]]");
+    let dupd = ll.dataframe(map("k", list("a", "a"), "v", list("x", "x"), "val", list(1.0, 2.0)));
+    check_eq("unstack duplicate err", dupd.unstack("k", "v", "val").is_err(), "true");
+    // rolling / expanding / ewm
+    let sr = ll.series("v", list(1.0, 2.0, 3.0, 4.0, null));
+    check_eq("rolling min_periods", string(sr.rolling(3, "mean", 1).to_list()), "[1.0, 1.5, 2.0, 3.0, 3.5]");
+    check_eq("rolling default", string(sr.rolling(3, "mean").to_list()), "[null, null, 2.0, 3.0, null]");
+    check_eq("rolling centered", string(sr.rolling(3, "mean", 1, true).to_list()), "[1.5, 2.0, 3.0, 3.5, 4.0]");
+    check_close("expanding", sr.expanding("mean", 1).get(3), 2.5);
+    check_close("ewm", sr.ewm(2, 1).get(1), 1.6666666666666665);
+    check_eq("rolling count", string(sr.rolling(3, "count", 1).to_list()), "[1.0, 2.0, 3.0, 3.0, 2.0]");
+    // merge options
+    let mlf = ll.dataframe(map("id", list(1, 2, 3), "v", list(10.0, 20.0, 30.0)));
+    let mrf = ll.dataframe(map("key", list(1, 3, 4), "v", list(100.0, 300.0, 400.0)));
+    let mo = mlf.merge(mrf, null, "outer", "id", "key", null, true);
+    check_eq("merge indicator", string(mo.col("_merge").to_list()), "[both, left_only, both, right_only]");
+    check_eq("merge suffixes", string(mlf.merge(mrf, null, "inner", "id", "key", list("_l", "_r")).col_names), "[id, v_l, v_r, key]");
+    // duplicated / between / factorize / get_dummies / explode
+    let dfx = ll.dataframe(map("k", list("a", "b", "a", "c"), "n", list(1.0, 5.0, 3.0, 9.0)));
+    check_eq("duplicated", string(dfx.duplicated(list("k")).to_list()), "[false, false, true, false]");
+    check_eq("between", string(dfx.between("n", 2.0, 6.0).to_list()), "[false, true, true, false]");
+    check_eq("factorize codes", string(dfx.factorize("k").unwrap()["codes"].to_list()), "[0, 1, 0, 2]");
+    check_eq("get_dummies cols", string(dfx.get_dummies(list("k")).col_names), "[k=a, k=b, k=c, n]");
+    let ex = ll.dataframe(map("id", list(1, 2), "tags", list(list("x", "y"), list("z"))));
+    check_eq("explode", string(ex.explode("tags").row_values()), "[[1, x], [1, y], [2, z]]");
+    // index verbs and column concatenation
+    let ia = ll.dataframe(map("r", list("r1", "r2"), "x", list(1.0, 2.0))).set_index("r");
+    let ib = ll.dataframe(map("r", list("r2", "r3"), "y", list(30.0, 20.0))).set_index("r");
+    check_eq("concat_cols outer", string(ia.concat_cols(ib).row_values()), "[[1.0, null], [2.0, 30.0], [null, 20.0]]");
+    check_eq("concat_cols inner", string(ia.concat_cols(ib, "inner").row_values()), "[[2.0, 30.0]]");
+    check_eq("set_index", string(ia.col_names) + string(ia.index), "[x][r1, r2]");
+    check_eq("reset_index", string(ia.reset_index().col_names), "[index, x]");
+    check_eq("reindex", string(ia.reindex(list("r2", "r1", "r9")).row_values()), "[[2.0], [1.0], [null]]");
+    // string accessor
+    let stx = ll.series("name", list(" Ann ", "bob", null));
+    check_eq("text contains", string(stx.text().contains("bo").to_list()), "[false, true, false]");
+    check_eq("text upper", string(stx.text().upper().to_list()), "[ ANN , BOB, null]");
+    check_eq("text trim", string(stx.text().trim().to_list()), "[Ann, bob, null]");
+    check_eq("text length", string(stx.text().length().to_list()), "[5, 3, null]");
+    check_eq("text replace", string(stx.text().replace("o", "0").to_list()), "[ Ann , b0b, null]");
+    // select / piecewise / clip with array bounds
+    let sel = ll.array(list(1.0, 5.0, 9.0), null);
+    let conds = list(ll.less(sel, 3.0), ll.greater(sel, 7.0));
+    check_eq("select", string(ll.select(conds, list(ll.full(list(3), -1.0), ll.full(list(3), 1.0)), 0.0).to_list()), "[-1.0, 0.0, 1.0]");
+    check_eq("piecewise", string(ll.piecewise(sel, conds, list(fn(v) { return v * 10.0; }, 99.0)).to_list()), "[10.0, 5.0, 99.0]");
+    check_eq("clip array bounds", string(ll.clip(sel, ll.full(list(3), 2.0), ll.full(list(3), 6.0)).to_list()), "[2.0, 5.0, 6.0]");
+    // histogram2d / weighted bincount
+    let h2 = ll.histogram2d(ll.array(list(0.0, 1.0, 1.0, 2.0), null), ll.array(list(0.0, 1.0, 1.0, 2.0), null), 2).unwrap();
+    check_eq("histogram2d", string(h2["counts"].to_list()), "[[1, 0], [0, 3]]");
+    check_eq("bincount_weighted", ll.bincount_weighted(ll.array(list(0, 1, 1), null), ll.array(list(0.5, 1.0, 2.0), null), 3).str(), "[0.5, 3.0, 0.0]");
+    // dtype introspection
+    check_close("finfo eps", ll.finfo(null)["eps"], 2.220446049250313e-16);
+    check_eq("iinfo max", ll.iinfo(null)["max"], "9223372036854775807");
+    check_eq("result_type", ll.result_type(ll.array(list(1, 2), null), ll.array(list(1.0), null)), "float");
+    check_eq("can_cast", string(ll.can_cast(ll.array(list(1, 2), null), "float")), "true");
+    // extra samplers: means land where they should
+    rnd.set_seed(7);
+    let gacc = 0.0;
+    let gi = 0;
+    while gi < 2000 {
+        gacc += ll.gamma(2.0, 1.0);
+        gi += 1;
+    }
+    check_close("gamma mean", gacc / 2000.0, 2.0314239173319644);
+    rnd.set_seed(7);
+    let cacc = 0.0;
+    gi = 0;
+    while gi < 2000 {
+        cacc += ll.chi2_sample(4.0);
+        gi += 1;
+    }
+    check_close("chi2 mean", cacc / 2000.0, 4.062847834663929);
+    // batched matmul / tensordot / einsum
+    let bb = ll.ones(list(2, 2, 2));
+    check_eq("batched matmul shape", ll.shape_str(ll.matmul(bb, bb).shape), "(2, 2, 2)");
+    check_close("batched matmul value", ll.matmul(bb, bb).at(list(0, 0, 0)), 2.0);
+    let am = ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null);
+    let bm = ll.array(list(list(5.0, 6.0), list(7.0, 8.0)), null);
+    check_eq("tensordot", string(ll.tensordot(am, bm, 1).to_list()), "[[19.0, 22.0], [43.0, 50.0]]");
+    check_close("einsum dot", ll.einsum("i,i->", list(ll.array(list(1.0, 2.0), null), ll.array(list(3.0, 4.0), null))), 11.0);
+    check_eq("einsum matmul", string(ll.einsum("ij,jk->ik", list(am, bm)).to_list()), "[[19.0, 22.0], [43.0, 50.0]]");
+    check_eq("einsum transpose", string(ll.einsum("ij->ji", list(am)).to_list()), "[[1.0, 3.0], [2.0, 4.0]]");
+    // arbitrary-length FFT
+    let fx = ll.array(list(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), null);
+    let ff = ll.fft_any_len(fx);
+    check_eq("fft_any_len rows", ff.shape[0], "6");
+    check_close("fft bin0", ll.get2(ff, 0, 0), 21.0);
+    check_close("fft bin1 re", ll.get2(ff, 1, 0), -3.0);
+    check_close("fft bin1 im", ll.get2(ff, 1, 1), 5.196152422706632);
+    check_eq("rfft shape", ll.shape_str(ll.rfft(fx).shape), "(4, 2)");
+    check_close("fft2 dc", ll.fft2(ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null)).at(list(0, 0, 0)), 10.0);
+    check_eq("fftshift", ll.fftshift(ll.array(list(0.0, 1.0, 2.0, 3.0), null), 0).str(), "[2.0, 3.0, 0.0, 1.0]");
+    // groupby depth
+    let gdf = ll.dataframe(map("dept", list("eu", "eu", "us", "us", "us"), "rev", list(10.0, 20.0, 30.0, 40.0, 50.0)));
+    let ga = gdf.groupby_agg("dept", map("rev", list("mean", "sum", "count"))).unwrap();
+    check_eq("groupby_agg cols", string(ga.col_names), "[dept, rev_mean, rev_sum, rev_count]");
+    check_eq("groupby_agg rows", string(ga.row_values()), "[[eu, 15.0, 30.0, 2], [us, 40.0, 120.0, 3]]");
+    check_eq("transform", string(gdf.transform("dept", "rev", "mean").to_list()), "[15.0, 15.0, 40.0, 40.0, 40.0]");
+    // chunked processing
+    let cv = ll.arange(0.0, 10.0, 1.0);
+    check_eq("chunked_apply", ll.chunked_apply(cv, 4, fn(c) {
+        let acc = 0.0;
+        let i = 0;
+        while i < c.size() {
+            acc += c.at(list(i));
+            i += 1;
+        }
+        return acc;
+    }).str(), "[6.0, 22.0, 17.0]");
+    check_close("chunked_fold", ll.chunked_fold(cv, 3, 0.0, fn(acc, c) {
+        let s2 = acc;
+        let i = 0;
+        while i < c.size() {
+            s2 += c.at(list(i));
+            i += 1;
+        }
+        return s2;
+    }), 45.0);
     // advanced frame operations
     let wide = ll.dataframe(map(
         "dept", list("eng", "eng", "hr", "hr"),
@@ -592,6 +736,57 @@ fn test_dataframe() {
     let dup = orig.copy().set_col("a", list(9, 9));
     check_eq("copy isolation", string(orig.col("a").to_list()), "[1, 2]");
     check_eq("copy edited", string(dup.col("a").to_list()), "[9, 9]");
+}
+
+fn test_axis() {
+    println("[axis]");
+    let m = ll.array(list(list(3.0, 1.0), list(2.0, 4.0)), null);
+    check_eq("sort ax0", string(ll.sort(m, false, 0).to_list()), "[[2.0, 1.0], [3.0, 4.0]]");
+    check_eq("sort ax1", string(ll.sort(m, false, 1).to_list()), "[[1.0, 3.0], [2.0, 4.0]]");
+    check_eq("sort ax-1", string(ll.sort(m, false, -1).to_list()), "[[1.0, 3.0], [2.0, 4.0]]");
+    check_eq("sort desc ax1", string(ll.sort(m, true, 1).to_list()), "[[3.0, 1.0], [4.0, 2.0]]");
+    check_eq("argsort ax0", string(ll.argsort(m, false, 0).to_list()), "[[1, 0], [0, 1]]");
+    check_eq("take ax1", string(ll.take(m, list(1, 0), 1).to_list()), "[[1.0, 3.0], [4.0, 2.0]]");
+    check_eq("compress ax1", string(ll.compress(m, ll.array(list(true, false), null), 1).to_list()), "[[3.0], [2.0]]");
+    let dup = ll.array(list(list(1.0, 2.0), list(3.0, 4.0), list(1.0, 2.0)), null);
+    check_eq("unique rows", string(ll.unique(dup, 0).unwrap().to_list()), "[[1.0, 2.0], [3.0, 4.0]]");
+    let v = ll.array(list(1.0, 2.0, 3.0), null);
+    check_eq("pad edge", ll.pad(v, 2, 0.0, "edge").str(), "[1.0, 1.0, 1.0, 2.0, 3.0, 3.0, 3.0]");
+    check_eq("pad reflect", ll.pad(v, 2, 0.0, "reflect").str(), "[3.0, 2.0, 1.0, 2.0, 3.0, 2.0, 1.0]");
+    check_eq("pad symmetric", ll.pad(v, 2, 0.0, "symmetric").str(), "[2.0, 1.0, 1.0, 2.0, 3.0, 3.0, 2.0]");
+    check_eq("pad wrap", ll.pad(v, 2, 0.0, "wrap").str(), "[2.0, 3.0, 1.0, 2.0, 3.0, 1.0, 2.0]");
+    check_eq("pad constant", ll.pad(v, 1, 9.0).str(), "[9.0, 1.0, 2.0, 3.0, 9.0]");
+    check_eq("flip ax1", string(ll.flip(m, 1).to_list()), "[[1.0, 3.0], [4.0, 2.0]]");
+    check_eq("roll ax1", string(ll.roll(m, 1, 1).to_list()), "[[1.0, 3.0], [4.0, 2.0]]");
+    check_eq("repeat ax0", string(ll.repeat(m, 2, 0).to_list()), "[[3.0, 1.0], [3.0, 1.0], [2.0, 4.0], [2.0, 4.0]]");
+    let sp = ll.split(m, 2, 1);
+    check_eq("split ax1", string(sp[0].to_list()) + string(sp[1].to_list()), "[[3.0], [2.0]][[1.0], [4.0]]");
+    let rows = ll.apply_along_axis(m, fn(r) {
+        let acc = 0.0;
+        let i = 0;
+        while i < len(r) {
+            acc += r[i];
+            i += 1;
+        }
+        return acc;
+    }, 1);
+    check_eq("apply rows", rows.str(), "[4.0, 6.0]");
+    let cols = ll.apply_along_axis(m, fn(c) {
+        let acc = 0.0;
+        let i = 0;
+        while i < len(c) {
+            acc += c[i];
+            i += 1;
+        }
+        return acc;
+    }, 0);
+    check_eq("apply cols", cols.str(), "[5.0, 5.0]");
+    let two = ll.array(list(list(1.0, 2.0), list(10.0, 20.0)), null);
+    check_eq("diff ax0", string(ll.diff(two, 1, 0).to_list()), "[[9.0, 18.0]]");
+    check_eq("diff ax1", string(ll.diff(two, 1, 1).to_list()), "[[1.0], [10.0]]");
+    check_eq("diff n=2", ll.diff(ll.array(list(1.0, 3.0, 6.0, 10.0), null), 2).str(), "[1.0, 1.0]");
+    let row3 = ll.array(list(list(1.0, 2.0, 4.0)), null);
+    check_eq("gradient ax1", string(ll.gradient(row3, 1).to_list()), "[[1.0, 1.5, 2.0]]");
 }
 
 fn test_indexing() {
@@ -1202,6 +1397,23 @@ fn cmd_bench() {
     let bm = ll.ols(ll.array(rows, null), ll.array(ys, null), true).unwrap();
     t1 = now_ms();
     println("OLS 4000x4:               " + fmt.pad_l(string(t1 - t0), 6) + " ms  (r2=" + ll.fmt_float(bm["r2"], 4) + ")");
+    println("");
+    println("-- size sweep (add + mean), for the README envelope --");
+    let sizes = list(1000, 10000, 100000, 1000000);
+    let si = 0;
+    while si < len(sizes) {
+        let n2 = sizes[si];
+        let vec = ll.arange(0.0, float(n2), 1.0);
+        t0 = now_ms();
+        let out2 = ll.add(vec, 1.0);
+        t1 = now_ms();
+        let ta = t1 - t0;
+        t0 = now_ms();
+        let m2 = ll.mean(out2, null);
+        t1 = now_ms();
+        println("  n=" + fmt.pad_l(string(n2), 8) + "  add " + fmt.pad_l(string(ta), 5) + " ms   mean " + fmt.pad_l(string(t1 - t0), 5) + " ms");
+        si += 1;
+    }
 }
 
 // ---------------------------------------------------------------------------

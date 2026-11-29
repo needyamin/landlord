@@ -285,6 +285,12 @@ public class Series {
         return head_line + "\n" + shown.join(", ");
     }
 
+    /// String operations: contains, starts_with, ends_with, upper, lower,
+    /// trim, replace, length, split.
+    public fn text(self) {
+        return new StrAccessor(self);
+    }
+
     /// Deep copy of the column.
     public fn copy(self) {
         return new Series(self.name, core.copy_list(self.values), self.dtype);
@@ -340,11 +346,24 @@ public class Series {
         return new Series(self.name, out, "float");
     }
 
-    /// Rolling window aggregate. agg: "mean" | "sum" | "min" | "max" | "std".
-    /// The first window-1 entries are null (pandas default, no min_periods).
-    public fn rolling(self, window: int, agg: string = "mean") {
+    /// Rolling window aggregate along the rows.
+    ///
+    ///   agg          "mean" | "sum" | "min" | "max" | "std" | "count"
+    ///   min_periods  valid values required (default: the window size)
+    ///   center       centre the window on the row instead of trailing it
+    ///
+    /// Nulls inside the window are skipped; a row is null when fewer than
+    /// min_periods valid values fall in its window.
+    public fn rolling(self, window: int, agg: string = "mean", min_periods = null, center: bool = false) {
         if window <= 0 {
             throw "rolling: window must be positive";
+        }
+        let minp = min_periods;
+        if minp == null {
+            minp = window;
+        }
+        if minp < 1 {
+            throw "rolling: min_periods must be at least 1";
         }
         let n = len(self.values);
         let vals = list();
@@ -375,30 +394,271 @@ public class Series {
         let out = list();
         i = 0;
         while i < n {
-            if i < window - 1 {
+            let lo = 0;
+            let hi = 0;
+            if center {
+                lo = i - window / 2;
+                hi = lo + window - 1;
+            } else {
+                lo = i - window + 1;
+                hi = i;
+            }
+            if lo < 0 {
+                lo = 0;
+            }
+            if hi > n - 1 {
+                hi = n - 1;
+            }
+            let buf = list();
+            let j = lo;
+            while j <= hi {
+                let v = vals[j];
+                if v != null {
+                    buf.push(v);
+                }
+                j += 1;
+            }
+            if len(buf) < minp {
                 out.push(null);
             } else {
-                let buf = list();
-                let j = i - window + 1;
-                let bad = false;
-                while j <= i {
-                    let v = vals[j];
-                    if v == null {
-                        bad = true;
-                    } else {
-                        buf.push(v);
-                    }
-                    j += 1;
-                }
-                if bad {
-                    out.push(null);
-                } else {
-                    out.push(agg_window(buf, agg));
-                }
+                out.push(agg_window(buf, agg));
             }
             i += 1;
         }
         return new Series(self.name, out, "float");
+    }
+
+    /// Expanding window: aggregate every value from the first row up to this
+    /// one. `min_periods` defaults to 1.
+    public fn expanding(self, agg: string = "mean", min_periods: int = 1) {
+        if min_periods < 1 {
+            throw "expanding: min_periods must be at least 1";
+        }
+        let n = len(self.values);
+        let buf = list();
+        let out = list();
+        let i = 0;
+        while i < n {
+            let v = self.values[i];
+            if v != null {
+                if type_of(v) == "float" {
+                    if not is_nan(v) {
+                        buf.push(v);
+                    }
+                } elif type_of(v) == "int" {
+                    buf.push(float(v));
+                } elif type_of(v) == "bool" {
+                    if v {
+                        buf.push(1.0);
+                    } else {
+                        buf.push(0.0);
+                    }
+                }
+            }
+            if len(buf) < min_periods {
+                out.push(null);
+            } else {
+                out.push(agg_window(buf, agg));
+            }
+            i += 1;
+        }
+        return new Series(self.name, out, "float");
+    }
+
+    /// Exponentially weighted mean with span `span` (pandas adjust = true).
+    public fn ewm(self, span: int, min_periods: int = 1) {
+        if span <= 0 {
+            throw "ewm: span must be positive";
+        }
+        let alpha = 2.0 / (float(span) + 1.0);
+        let n = len(self.values);
+        let out = list();
+        let acc = 0.0;
+        let seen = 0;
+        let i = 0;
+        while i < n {
+            let v = self.values[i];
+            let f = nan();
+            if v != null {
+                if type_of(v) == "float" {
+                    f = v;
+                } elif type_of(v) == "int" {
+                    f = float(v);
+                } elif type_of(v) == "bool" {
+                    if v {
+                        f = 1.0;
+                    } else {
+                        f = 0.0;
+                    }
+                }
+            }
+            if not is_nan(f) {
+                seen += 1;
+                if seen == 1 {
+                    acc = f;
+                } else {
+                    acc = (1.0 - alpha) * acc + alpha * f;
+                }
+            }
+            if seen >= min_periods {
+                out.push(acc);
+            } else {
+                out.push(null);
+            }
+            i += 1;
+        }
+        return new Series(self.name, out, "float");
+    }
+}
+
+/// Vectorised string operations on a Series, reached via `series.text()`.
+public class StrAccessor {
+    public let s;
+
+    fn new(s) {
+        self.s = s;
+    }
+
+    fn wrap(self, vals: list, dtype: string) {
+        return new Series(self.s.name, vals, dtype);
+    }
+
+    /// True where the value contains `pat`.
+    public fn contains(self, pat: string) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(false);
+            } else {
+                out.push(string(v).contains(pat));
+            }
+            i += 1;
+        }
+        return self.wrap(out, "bool");
+    }
+
+    public fn starts_with(self, pat: string) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(false);
+            } else {
+                out.push(string(v).starts_with(pat));
+            }
+            i += 1;
+        }
+        return self.wrap(out, "bool");
+    }
+
+    public fn ends_with(self, pat: string) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(false);
+            } else {
+                out.push(string(v).ends_with(pat));
+            }
+            i += 1;
+        }
+        return self.wrap(out, "bool");
+    }
+
+    public fn upper(self) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(null);
+            } else {
+                out.push(string(v).upper());
+            }
+            i += 1;
+        }
+        return self.wrap(out, "string");
+    }
+
+    public fn lower(self) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(null);
+            } else {
+                out.push(string(v).lower());
+            }
+            i += 1;
+        }
+        return self.wrap(out, "string");
+    }
+
+    public fn trim(self) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(null);
+            } else {
+                out.push(string(v).trim());
+            }
+            i += 1;
+        }
+        return self.wrap(out, "string");
+    }
+
+    public fn replace(self, old: string, replacement: string) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(null);
+            } else {
+                out.push(string(v).replace(old, replacement));
+            }
+            i += 1;
+        }
+        return self.wrap(out, "string");
+    }
+
+    /// Character length of each value.
+    public fn length(self) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(null);
+            } else {
+                out.push(len(string(v)));
+            }
+            i += 1;
+        }
+        return self.wrap(out, "int");
+    }
+
+    /// Split each value on `sep`; the result holds lists.
+    public fn split(self, sep: string) {
+        let out = list();
+        let i = 0;
+        while i < len(self.s.values) {
+            let v = self.s.values[i];
+            if v == null {
+                out.push(null);
+            } else {
+                out.push(string(v).split(sep));
+            }
+            i += 1;
+        }
+        return self.wrap(out, "string");
     }
 }
 
@@ -418,6 +678,9 @@ fn agg_window(buf: list, agg: string) -> float {
     }
     if agg == "std" {
         return st.std(arr, 1);
+    }
+    if agg == "count" {
+        return float(len(buf));
     }
     throw "rolling: unknown agg '" + agg + "' (mean/sum/min/max/std)";
 }
@@ -653,30 +916,198 @@ public fn dataframe(source) {
     return new DataFrame(names, cols, index);
 }
 
-/// DataFrame from CSV with automatic type inference.
-public fn read_csv_df(path: string) {
-    let res = read_csv(path);
-    if res.is_err() {
-        return res;
+// Split CSV text into rows of raw string cells (RFC-4180 quoting).
+fn parse_csv_text(text: string, sep: string) -> list {
+    let rows = list();
+    let row = list();
+    let cell = "";
+    let in_quotes = false;
+    let i = 0;
+    let n = len(text);
+    while i < n {
+        let ch = text.slice(i, i + 1);
+        if in_quotes {
+            if ch == "\"" {
+                let nxt = "";
+                if i + 1 < n {
+                    nxt = text.slice(i + 1, i + 2);
+                }
+                if nxt == "\"" {
+                    cell = cell + "\"";
+                    i += 1;
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                cell = cell + ch;
+            }
+        } else {
+            if ch == "\"" {
+                in_quotes = true;
+            } elif ch == sep {
+                row.push(cell);
+                cell = "";
+            } elif ch == "\n" {
+                row.push(cell);
+                let blank = false;
+                if len(row) == 1 {
+                    if len(string(row[0]).trim()) == 0 {
+                        blank = true;
+                    }
+                }
+                if not blank {
+                    rows.push(row);
+                }
+                row = list();
+                cell = "";
+            } elif ch == "\r" {
+                // swallowed; the \n terminator handles the line
+            } else {
+                cell = cell + ch;
+            }
+        }
+        i += 1;
     }
-    let data = res.unwrap();
-    let headers = data["headers"];
-    let rows = data["rows"];
-    // coerce text cells into typed values
-    let typed = list();
-    let r = 0;
-    while r < len(rows) {
-        let row = rows[r];
+    if len(cell) > 0 or len(row) > 0 {
+        row.push(cell);
+        let blank2 = false;
+        if len(row) == 1 {
+            if len(string(row[0]).trim()) == 0 {
+                blank2 = true;
+            }
+        }
+        if not blank2 {
+            rows.push(row);
+        }
+    }
+    return rows;
+}
+
+// Force every column of a frame to one dtype.
+fn cast_frame(df, dtype: string) -> DataFrame {
+    let names = core.copy_list(df.col_names);
+    let cols = map();
+    let c = 0;
+    while c < len(names) {
+        let name = names[c];
+        let vals = df.cols[name];
+        let out = list();
+        let i = 0;
+        while i < len(vals) {
+            let v = vals[i];
+            if v == null {
+                out.push(null);
+            } elif dtype == "float" {
+                out.push(core.to_float_safe(v));
+            } elif dtype == "int" {
+                out.push(int(core.to_float_safe(v)));
+            } elif dtype == "string" {
+                out.push(string(v));
+            } else {
+                throw "read_csv_df: dtype must be float, int or string";
+            }
+            i += 1;
+        }
+        cols.set(name, out);
+        c += 1;
+    }
+    return new DataFrame(names, cols, core.copy_list(df.index));
+}
+
+/// DataFrame from CSV.
+///
+///   sep        field separator (single character, default ",")
+///   header     false generates c0, c1, ... as column names
+///   dtype      force every column to "float" / "int" / "string"
+///   na_values  extra strings treated as missing (empty is always missing)
+///   skiprows   number of leading lines to drop before the header
+///   nrows      read at most this many data rows
+public fn read_csv_df(path: string, sep: string = ",", header: bool = true, dtype = null, na_values = null, skiprows: int = 0, nrows = null) {
+    if len(sep) != 1 {
+        return err("read_csv_df: sep must be a single character");
+    }
+    let res = read_file(path);
+    if res.is_err() {
+        return err("cannot read " + path + ": " + string(res.unwrap_err()));
+    }
+    let text = string(res.unwrap());
+    let raw = parse_csv_text(text, sep);
+    let start = skiprows;
+    if start < 0 {
+        start = 0;
+    }
+    if start >= len(raw) {
+        return err("read_csv_df: skiprows (" + string(skiprows) + ") leaves no rows");
+    }
+    let body = list();
+    let i = start;
+    while i < len(raw) {
+        body.push(raw[i]);
+        i += 1;
+    }
+    if len(body) == 0 {
+        return err("read_csv_df: no data rows");
+    }
+    let headers = list();
+    let first = 0;
+    if header {
+        let h = body[0];
+        let c = 0;
+        while c < len(h) {
+            headers.push(string(h[c]).trim());
+            c += 1;
+        }
+        first = 1;
+    } else {
+        let c = 0;
+        while c < len(body[0]) {
+            headers.push("c" + string(c));
+            c += 1;
+        }
+    }
+    if len(headers) == 0 {
+        return err("read_csv_df: no columns found");
+    }
+    let na = map();
+    na.set("", true);
+    if na_values != null {
+        let k = 0;
+        while k < len(na_values) {
+            na.set(string(na_values[k]).trim(), true);
+            k += 1;
+        }
+    }
+    let rows_out = list();
+    i = first;
+    while i < len(body) {
+        if nrows != null {
+            if len(rows_out) >= nrows {
+                break;
+            }
+        }
+        let row = body[i];
+        if len(row) != len(headers) {
+            return err("read_csv_df: row " + string(i - first + 1) + " has " + string(len(row)) + " fields, expected " + string(len(headers)));
+        }
         let trow = list();
         let c = 0;
         while c < len(row) {
-            trow.push(csv_cell(row[c]));
+            let cell = string(row[c]).trim();
+            if na.has(cell) {
+                trow.push(null);
+            } else {
+                trow.push(csv_cell(cell));
+            }
             c += 1;
         }
-        typed.push(trow);
-        r += 1;
+        rows_out.push(trow);
+        i += 1;
     }
-    return ok(dataframe(list(headers, typed)));
+    let frame = dataframe(list(headers, rows_out));
+    if dtype != null {
+        frame = cast_frame(frame, string(dtype));
+    }
+    return ok(frame);
 }
 
 /// "" -> null, int-looking -> int, float-looking -> float, true/false -> bool.
@@ -712,6 +1143,21 @@ fn csv_cell(s) {
     return string(s);
 }
 
+/// Normalise a key argument (string or list of strings) into a list.
+fn key_list(x) -> list {
+    let out = list();
+    if type_of(x) == "list" {
+        let i = 0;
+        while i < len(x) {
+            out.push(string(x[i]));
+            i += 1;
+        }
+    } else {
+        out.push(string(x));
+    }
+    return out;
+}
+
 /// Composite join key of one row over the given key columns.
 fn join_keys(df, keys: list, row_i: int) -> string {
     let parts = list();
@@ -724,6 +1170,22 @@ fn join_keys(df, keys: list, row_i: int) -> string {
 }
 
 /// Distinct values of a column, sorted with the package's total order.
+/// Distinct values in first-seen order (no sorting).
+fn seen_values(vals: list) -> list {
+    let seen = map();
+    let out = list();
+    let i = 0;
+    while i < len(vals) {
+        let k = value_key(vals[i]);
+        if not seen.has(k) {
+            seen.set(k, true);
+            out.push(vals[i]);
+        }
+        i += 1;
+    }
+    return out;
+}
+
 fn unique_values(vals: list) -> list {
     let seen = map();
     let out = list();
@@ -739,6 +1201,68 @@ fn unique_values(vals: list) -> list {
     return out.sorted_by(fn(a, b) {
         return cmp_any_raw(a, b);
     });
+}
+
+/// Built-in aggregate by name for a list of values.
+fn agg_values(vals: list, agg: string) {
+    if agg == "count" {
+        return len(vals);
+    }
+    if agg == "first" {
+        if len(vals) == 0 {
+            return null;
+        }
+        return vals[0];
+    }
+    if agg == "last" {
+        if len(vals) == 0 {
+            return null;
+        }
+        return vals[len(vals) - 1];
+    }
+    if len(vals) == 0 {
+        return null;
+    }
+    let nums = list();
+    let i = 0;
+    while i < len(vals) {
+        let v = vals[i];
+        if type_of(v) == "float" {
+            nums.push(v);
+        } elif type_of(v) == "int" {
+            nums.push(float(v));
+        } elif type_of(v) == "bool" {
+            if v {
+                nums.push(1.0);
+            } else {
+                nums.push(0.0);
+            }
+        }
+        i += 1;
+    }
+    if len(nums) == 0 {
+        return null;
+    }
+    let arr = new NDArray(list(len(nums)), nums, "float");
+    if agg == "mean" {
+        return st.mean(arr, null);
+    }
+    if agg == "sum" {
+        return st.sum(arr, null);
+    }
+    if agg == "min" {
+        return st.min(arr, null);
+    }
+    if agg == "max" {
+        return st.max(arr, null);
+    }
+    if agg == "std" {
+        return st.std(arr, 1);
+    }
+    if agg == "median" {
+        return st.median(arr);
+    }
+    throw "aggregate: unknown agg '" + agg + "'";
 }
 
 /// Aggregate a bucket of values by name (mean/sum/count/min/max/median).
@@ -1862,30 +2386,39 @@ public class DataFrame {
         return ok(self.take_rows(picks));
     }
 
-    /// Merge with another frame on one or more key columns.
-    /// `on` may be a column name or a list of names. how: "inner" | "left" | "outer".
-    /// Colliding non-key columns from the right frame get a "_right" suffix.
-    public fn merge(self, other, on, how: string = "inner") {
-        let keys = list();
-        if type_of(on) == "list" {
-            let i = 0;
-            while i < len(on) {
-                keys.push(string(on[i]));
-                i += 1;
+    /// Merge with another frame.
+    ///
+    ///   on        shared key column(s); or use left_on / right_on
+    ///   how       "inner" | "left" | "outer"
+    ///   suffixes  (left, right) applied to colliding names, default ("", "_right")
+    ///   indicator add a "_merge" column: both | left_only | right_only
+    public fn merge(self, other, on = null, how: string = "inner", left_on = null, right_on = null, suffixes = null, indicator: bool = false) {
+        let lkeys = list();
+        let rkeys = list();
+        if left_on != null {
+            lkeys = key_list(left_on);
+            if right_on == null {
+                rkeys = core.copy_list(lkeys);
+            } else {
+                rkeys = key_list(right_on);
             }
         } else {
-            keys.push(string(on));
+            if on == null {
+                throw "merge: pass on, or left_on and right_on";
+            }
+            lkeys = key_list(on);
+            rkeys = core.copy_list(lkeys);
         }
-        if len(keys) == 0 {
-            throw "merge: at least one key column is required";
+        if len(lkeys) != len(rkeys) {
+            return err("merge: " + string(len(lkeys)) + " left keys but " + string(len(rkeys)) + " right keys");
         }
         let k = 0;
-        while k < len(keys) {
-            if not self.cols.has(keys[k]) {
-                throw "merge: left frame has no column '" + keys[k] + "'";
+        while k < len(lkeys) {
+            if not self.cols.has(lkeys[k]) {
+                return err("merge: left frame has no column '" + lkeys[k] + "'");
             }
-            if not other.cols.has(keys[k]) {
-                throw "merge: right frame has no column '" + keys[k] + "'";
+            if not other.cols.has(rkeys[k]) {
+                return err("merge: right frame has no column '" + rkeys[k] + "'");
             }
             k += 1;
         }
@@ -1896,14 +2429,118 @@ public class DataFrame {
         if mode != "inner" {
             if mode != "left" {
                 if mode != "outer" {
-                    throw "merge: how must be inner/left/outer";
+                    return err("merge: how must be inner/left/outer");
                 }
             }
+        }
+        let suf_l = "";
+        let suf_r = "_right";
+        if suffixes != null {
+            if len(suffixes) != 2 {
+                return err("merge: suffixes must be a pair");
+            }
+            suf_l = string(suffixes[0]);
+            suf_r = string(suffixes[1]);
+        }
+        // keys shared by name are emitted once, from the left
+        let shared = list();
+        k = 0;
+        while k < len(lkeys) {
+            let c = 0;
+            while c < len(rkeys) {
+                if lkeys[k] == rkeys[c] {
+                    shared.push(lkeys[k]);
+                }
+                c += 1;
+            }
+            k += 1;
+        }
+        // right-side payload: everything not a right key, plus right keys whose
+        // names differ from the left key
+        let right_src = list();
+        let r = 0;
+        while r < len(other.col_names) {
+            let name = other.col_names[r];
+            let is_rkey = false;
+            k = 0;
+            while k < len(rkeys) {
+                if rkeys[k] == name {
+                    is_rkey = true;
+                }
+                k += 1;
+            }
+            if not is_rkey {
+                right_src.push(name);
+            }
+            r += 1;
+        }
+        k = 0;
+        while k < len(rkeys) {
+            let in_shared = false;
+            let c = 0;
+            while c < len(shared) {
+                if shared[c] == rkeys[k] {
+                    in_shared = true;
+                }
+                c += 1;
+            }
+            if not in_shared {
+                right_src.push(rkeys[k]);
+            }
+            k += 1;
+        }
+        let right_names = list();
+        r = 0;
+        while r < len(right_src) {
+            let name = right_src[r];
+            if self.cols.has(name) {
+                right_names.push(name + suf_r);
+            } else {
+                right_names.push(name);
+            }
+            r += 1;
+        }
+        let out_names = list();
+        let c2 = 0;
+        while c2 < len(self.col_names) {
+            let name = self.col_names[c2];
+            let collides = false;
+            r = 0;
+            while r < len(right_src) {
+                if right_src[r] == name {
+                    collides = true;
+                }
+                r += 1;
+            }
+            if collides {
+                if suf_l != "" {
+                    out_names.push(name + suf_l);
+                } else {
+                    out_names.push(name);
+                }
+            } else {
+                out_names.push(name);
+            }
+            c2 += 1;
+        }
+        r = 0;
+        while r < len(right_names) {
+            out_names.push(right_names[r]);
+            r += 1;
+        }
+        if indicator {
+            out_names.push("_merge");
+        }
+        let out = map();
+        c2 = 0;
+        while c2 < len(out_names) {
+            out.set(out_names[c2], list());
+            c2 += 1;
         }
         let lookup = map();
         let j = 0;
         while j < other.row_count() {
-            let kk = join_keys(other, keys, j);
+            let kk = join_keys(other, rkeys, j);
             if lookup.has(kk) {
                 lookup[kk].push(j);
             } else {
@@ -1911,46 +2548,10 @@ public class DataFrame {
             }
             j += 1;
         }
-        // right-side payload columns (skip keys), suffix on collision
-        let right_names = list();
-        let right_src = list();
-        let r = 0;
-        while r < len(other.col_names) {
-            let name = other.col_names[r];
-            let is_key = false;
-            let k2 = 0;
-            while k2 < len(keys) {
-                if keys[k2] == name {
-                    is_key = true;
-                }
-                k2 += 1;
-            }
-            if not is_key {
-                right_src.push(name);
-                if self.cols.has(name) {
-                    right_names.push(name + "_right");
-                } else {
-                    right_names.push(name);
-                }
-            }
-            r += 1;
-        }
-        let out_names = core.copy_list(self.col_names);
-        r = 0;
-        while r < len(right_names) {
-            out_names.push(right_names[r]);
-            r += 1;
-        }
-        let out_cols = map();
-        let c = 0;
-        while c < len(out_names) {
-            out_cols.set(out_names[c], list());
-            c += 1;
-        }
         let seen = map();
         let i = 0;
         while i < self.row_count() {
-            let kk = join_keys(self, keys, i);
+            let kk = join_keys(self, lkeys, i);
             let matched = false;
             if lookup.has(kk) {
                 let mates = lookup[kk];
@@ -1959,13 +2560,16 @@ public class DataFrame {
                     let src = mates[m];
                     let lc = 0;
                     while lc < len(self.col_names) {
-                        out_cols[self.col_names[lc]].push(self.cols[self.col_names[lc]][i]);
+                        out[out_names[lc]].push(self.cols[self.col_names[lc]][i]);
                         lc += 1;
                     }
                     let rc = 0;
                     while rc < len(right_names) {
-                        out_cols[right_names[rc]].push(other.cols[right_src[rc]][src]);
+                        out[right_names[rc]].push(other.cols[right_src[rc]][src]);
                         rc += 1;
+                    }
+                    if indicator {
+                        out["_merge"].push("both");
                     }
                     matched = true;
                     m += 1;
@@ -1976,13 +2580,16 @@ public class DataFrame {
                 if mode != "inner" {
                     let lc2 = 0;
                     while lc2 < len(self.col_names) {
-                        out_cols[self.col_names[lc2]].push(self.cols[self.col_names[lc2]][i]);
+                        out[out_names[lc2]].push(self.cols[self.col_names[lc2]][i]);
                         lc2 += 1;
                     }
                     let rc2 = 0;
                     while rc2 < len(right_names) {
-                        out_cols[right_names[rc2]].push(null);
+                        out[right_names[rc2]].push(null);
                         rc2 += 1;
+                    }
+                    if indicator {
+                        out["_merge"].push("left_only");
                     }
                 }
             }
@@ -1991,30 +2598,33 @@ public class DataFrame {
         if mode == "outer" {
             let j2 = 0;
             while j2 < other.row_count() {
-                let kk2 = join_keys(other, keys, j2);
+                let kk2 = join_keys(other, rkeys, j2);
                 if not seen.has(kk2) {
                     let lc3 = 0;
                     while lc3 < len(self.col_names) {
                         let name = self.col_names[lc3];
-                        let is_key = false;
-                        let k3 = 0;
-                        while k3 < len(keys) {
-                            if keys[k3] == name {
-                                is_key = true;
+                        let is_shared = false;
+                        k = 0;
+                        while k < len(shared) {
+                            if shared[k] == name {
+                                is_shared = true;
                             }
-                            k3 += 1;
+                            k += 1;
                         }
-                        if is_key {
-                            out_cols[name].push(other.cols[name][j2]);
+                        if is_shared {
+                            out[out_names[lc3]].push(other.cols[name][j2]);
                         } else {
-                            out_cols[name].push(null);
+                            out[out_names[lc3]].push(null);
                         }
                         lc3 += 1;
                     }
                     let rc3 = 0;
                     while rc3 < len(right_names) {
-                        out_cols[right_names[rc3]].push(other.cols[right_src[rc3]][j2]);
+                        out[right_names[rc3]].push(other.cols[right_src[rc3]][j2]);
                         rc3 += 1;
+                    }
+                    if indicator {
+                        out["_merge"].push("right_only");
                     }
                 }
                 j2 += 1;
@@ -2022,11 +2632,11 @@ public class DataFrame {
         }
         let index = list();
         let z = 0;
-        while z < len(out_cols[out_names[0]]) {
+        while z < len(out[out_names[0]]) {
             index.push(z);
             z += 1;
         }
-        return new DataFrame(out_names, out_cols, index);
+        return new DataFrame(out_names, out, index);
     }
 
     /// Pivot long data into a matrix: one row per `index_col` value, one column
@@ -2095,6 +2705,336 @@ public class DataFrame {
         return new DataFrame(out_names, out_cols, index);
     }
 
+    /// Wide -> long. `id_vars` stay as identifier columns; every column in
+    /// `value_vars` (default: all the others) contributes one row per original
+    /// row, with its name in `var_name` and its value in `value_name`.
+    public fn melt(self, id_vars = null, value_vars = null, var_name: string = "variable", value_name: string = "value") {
+        let ids = list();
+        if id_vars != null {
+            let i = 0;
+            while i < len(id_vars) {
+                let name = string(id_vars[i]);
+                if not self.cols.has(name) {
+                    throw "melt: no column named '" + name + "'";
+                }
+                ids.push(name);
+                i += 1;
+            }
+        }
+        let vals = list();
+        if value_vars == null {
+            let c = 0;
+            while c < len(self.col_names) {
+                let name = self.col_names[c];
+                let is_id = false;
+                let k = 0;
+                while k < len(ids) {
+                    if ids[k] == name {
+                        is_id = true;
+                    }
+                    k += 1;
+                }
+                if not is_id {
+                    vals.push(name);
+                }
+                c += 1;
+            }
+        } else {
+            let i = 0;
+            while i < len(value_vars) {
+                let name = string(value_vars[i]);
+                if not self.cols.has(name) {
+                    throw "melt: no column named '" + name + "'";
+                }
+                vals.push(name);
+                i += 1;
+            }
+        }
+        if len(vals) == 0 {
+            throw "melt: no value columns left";
+        }
+        let out_names = core.copy_list(ids);
+        out_names.push(var_name);
+        out_names.push(value_name);
+        let out = map();
+        let c2 = 0;
+        while c2 < len(out_names) {
+            out.set(out_names[c2], list());
+            c2 += 1;
+        }
+        let i2 = 0;
+        while i2 < self.row_count() {
+            let k2 = 0;
+            while k2 < len(vals) {
+                let j = 0;
+                while j < len(ids) {
+                    out[ids[j]].push(self.cols[ids[j]][i2]);
+                    j += 1;
+                }
+                out[var_name].push(vals[k2]);
+                out[value_name].push(self.cols[vals[k2]][i2]);
+                k2 += 1;
+            }
+            i2 += 1;
+        }
+        let total = self.row_count() * len(vals);
+        let index = list();
+        let z = 0;
+        while z < total {
+            index.push(z);
+            z += 1;
+        }
+        return new DataFrame(out_names, out, index);
+    }
+
+    /// Wide -> long with the row labels kept: one (index, variable, value)
+    /// triple per cell. The inverse of `unstack`.
+    public fn stack(self, var_name: string = "variable", value_name: string = "value") {
+        if self.cols.has("index") {
+            throw "stack: the frame already has a column called 'index'";
+        }
+        let idx = list();
+        let vars = list();
+        let vals = list();
+        let i = 0;
+        while i < self.row_count() {
+            let c = 0;
+            while c < len(self.col_names) {
+                let name = self.col_names[c];
+                idx.push(self.index[i]);
+                vars.push(name);
+                vals.push(self.cols[name][i]);
+                c += 1;
+            }
+            i += 1;
+        }
+        let total = self.row_count() * self.col_count();
+        let index = list();
+        let z = 0;
+        while z < total {
+            index.push(z);
+            z += 1;
+        }
+        return new DataFrame(
+            list("index", var_name, value_name),
+            map("index", idx, var_name, vars, value_name, vals),
+            index
+        );
+    }
+
+    /// Long -> wide without aggregation. One row per distinct `index_col`
+    /// value, one column per distinct `columns_col` value. Duplicate cells are
+    /// an error — use pivot_table when you want an aggregate.
+    public fn unstack(self, index_col: string, columns_col: string, values_col: string) {
+        if not self.cols.has(index_col) {
+            return err("unstack: no column named '" + index_col + "'");
+        }
+        if not self.cols.has(columns_col) {
+            return err("unstack: no column named '" + columns_col + "'");
+        }
+        if not self.cols.has(values_col) {
+            return err("unstack: no column named '" + values_col + "'");
+        }
+        let row_vals = seen_values(self.cols[index_col]);
+        let col_vals = seen_values(self.cols[columns_col]);
+        let cells = map();
+        let i = 0;
+        while i < self.row_count() {
+            let rk = value_key(self.cols[index_col][i]);
+            let ck = value_key(self.cols[columns_col][i]);
+            let key = rk + "\u{1}" + ck;
+            if cells.has(key) {
+                return err("unstack: duplicate cell for " + string(self.cols[index_col][i]) + " / " + string(self.cols[columns_col][i]));
+            }
+            cells.set(key, self.cols[values_col][i]);
+            i += 1;
+        }
+        let out_names = list(index_col);
+        let c = 0;
+        while c < len(col_vals) {
+            out_names.push(string(col_vals[c]));
+            c += 1;
+        }
+        let out = map();
+        c = 0;
+        while c < len(out_names) {
+            out.set(out_names[c], list());
+            c += 1;
+        }
+        let r = 0;
+        while r < len(row_vals) {
+            out[index_col].push(row_vals[r]);
+            let rk2 = value_key(row_vals[r]);
+            let c2 = 0;
+            while c2 < len(col_vals) {
+                let key2 = rk2 + "\u{1}" + value_key(col_vals[c2]);
+                if cells.has(key2) {
+                    out[string(col_vals[c2])].push(cells[key2]);
+                } else {
+                    out[string(col_vals[c2])].push(null);
+                }
+                c2 += 1;
+            }
+            r += 1;
+        }
+        let index = list();
+        let z = 0;
+        while z < len(row_vals) {
+            index.push(z);
+            z += 1;
+        }
+        return ok(new DataFrame(out_names, out, index));
+    }
+
+    /// Group by `key` and apply built-in aggregates.
+    /// `spec` maps a column to an agg name or a list of them:
+    ///   map("revenue", list("mean", "sum"))  ->  revenue_mean, revenue_sum
+    /// Built-ins: mean sum count min max std median first last.
+    public fn groupby_agg(self, key, spec: map) {
+        let keys = key_list(key);
+        let k = 0;
+        while k < len(keys) {
+            if not self.cols.has(keys[k]) {
+                return err("groupby_agg: no column named '" + keys[k] + "'");
+            }
+            k += 1;
+        }
+        let spec_cols = spec.keys();
+        let c = 0;
+        while c < len(spec_cols) {
+            if not self.cols.has(string(spec_cols[c])) {
+                return err("groupby_agg: no column named '" + string(spec_cols[c]) + "'");
+            }
+            c += 1;
+        }
+        // bucket row indices by composite key
+        let groups = map();
+        let order = list();
+        let i = 0;
+        while i < self.row_count() {
+            let kk = join_keys(self, keys, i);
+            if groups.has(kk) {
+                groups[kk].push(i);
+            } else {
+                groups.set(kk, list(i));
+                order.push(kk);
+            }
+            i += 1;
+        }
+        let sorted_keys = order.sorted_by(fn(a, b) {
+            if a < b {
+                return -1;
+            }
+            if a > b {
+                return 1;
+            }
+            return 0;
+        });
+        let out_names = core.copy_list(keys);
+        let plan = list();
+        c = 0;
+        while c < len(spec_cols) {
+            let col = string(spec_cols[c]);
+            let agg = spec[col];
+            let names = list();
+            if type_of(agg) == "list" {
+                let q = 0;
+                while q < len(agg) {
+                    names.push(string(agg[q]));
+                    q += 1;
+                }
+            } else {
+                names.push(string(agg));
+            }
+            let q = 0;
+            while q < len(names) {
+                out_names.push(col + "_" + names[q]);
+                plan.push(list(col, names[q]));
+                q += 1;
+            }
+            c += 1;
+        }
+        let out = map();
+        c = 0;
+        while c < len(out_names) {
+            out.set(out_names[c], list());
+            c += 1;
+        }
+        let g = 0;
+        while g < len(sorted_keys) {
+            let idxs = groups[sorted_keys[g]];
+            k = 0;
+            while k < len(keys) {
+                out[keys[k]].push(self.cols[keys[k]][idxs[0]]);
+                k += 1;
+            }
+            let q = 0;
+            while q < len(plan) {
+                let col = plan[q][0];
+                let agg = plan[q][1];
+                let vals = list();
+                let r = 0;
+                while r < len(idxs) {
+                    let v = self.cols[col][idxs[r]];
+                    if v != null {
+                        vals.push(v);
+                    }
+                    r += 1;
+                }
+                out[out_names[len(keys) + q]].push(agg_values(vals, agg));
+                q += 1;
+            }
+            g += 1;
+        }
+        let index = list();
+        let z = 0;
+        while z < len(sorted_keys) {
+            index.push(z);
+            z += 1;
+        }
+        return ok(new DataFrame(out_names, out, index));
+    }
+
+    /// Group-wise transform: every row receives its own group's aggregate,
+    /// so the result lines up with the frame (pandas groupby().transform()).
+    public fn transform(self, key, col_name: string, agg: string = "mean") {
+        let keys = key_list(key);
+        if not self.cols.has(col_name) {
+            throw "transform: no column named " + col_name;
+        }
+        let sums = map();
+        let counts = map();
+        let values = map();
+        let i = 0;
+        while i < self.row_count() {
+            let kk = join_keys(self, keys, i);
+            let v = self.cols[col_name][i];
+            if v != null {
+                if not values.has(kk) {
+                    values.set(kk, list());
+                }
+                values[kk].push(v);
+            }
+            i += 1;
+        }
+        let cache = map();
+        let out = list();
+        i = 0;
+        while i < self.row_count() {
+            let kk = join_keys(self, keys, i);
+            if not cache.has(kk) {
+                let vals = list();
+                if values.has(kk) {
+                    vals = values[kk];
+                }
+                cache.set(kk, agg_values(vals, agg));
+            }
+            out.push(cache[kk]);
+            i += 1;
+        }
+        return new Series(col_name, out, "float");
+    }
+
     /// Keep the first occurrence of each distinct row (optionally only over
     /// the given columns).
     public fn drop_duplicates(self, subset) {
@@ -2137,8 +3077,18 @@ public class DataFrame {
     }
 
     /// Rolling aggregate of one column, aligned to the frame's rows.
-    public fn rolling(self, col_name: string, window: int, agg: string = "mean") {
-        return self.col(col_name).rolling(window, agg);
+    public fn rolling(self, col_name: string, window: int, agg: string = "mean", min_periods = null, center: bool = false) {
+        return self.col(col_name).rolling(window, agg, min_periods, center);
+    }
+
+    /// Expanding aggregate of one column.
+    public fn expanding(self, col_name: string, agg: string = "mean", min_periods: int = 1) {
+        return self.col(col_name).expanding(agg, min_periods);
+    }
+
+    /// Exponentially weighted mean of one column.
+    public fn ewm(self, col_name: string, span: int, min_periods: int = 1) {
+        return self.col(col_name).ewm(span, min_periods);
     }
 
     /// Apply a function to every value of one column -> new Series.
@@ -2230,6 +3180,413 @@ public class DataFrame {
         return lines.join("\n");
     }
 
+    /// Boolean mask: True where the row duplicates an earlier row.
+    public fn duplicated(self, subset = null) {
+        let names = list();
+        if subset == null {
+            names = core.copy_list(self.col_names);
+        } else {
+            let i = 0;
+            while i < len(subset) {
+                names.push(string(subset[i]));
+                i += 1;
+            }
+        }
+        let seen = map();
+        let out = list();
+        let r = 0;
+        while r < self.row_count() {
+            let k = join_keys(self, names, r);
+            if seen.has(k) {
+                out.push(true);
+            } else {
+                seen.set(k, true);
+                out.push(false);
+            }
+            r += 1;
+        }
+        return new Series("duplicated", out, "bool");
+    }
+
+    /// Boolean mask: lo <= value <= hi (inclusive) on one column.
+    public fn between(self, col_name: string, lo, hi, inclusive: bool = true) {
+        if not self.cols.has(col_name) {
+            throw "between: no column named " + col_name;
+        }
+        let out = list();
+        let i = 0;
+        while i < self.row_count() {
+            let v = self.cols[col_name][i];
+            if v == null {
+                out.push(false);
+            } else {
+                let f = core.to_float_safe(v);
+                let inside = false;
+                if inclusive {
+                    if f >= core.to_float_safe(lo) {
+                        if f <= core.to_float_safe(hi) {
+                            inside = true;
+                        }
+                    }
+                } else {
+                    if f > core.to_float_safe(lo) {
+                        if f < core.to_float_safe(hi) {
+                            inside = true;
+                        }
+                    }
+                }
+                out.push(inside);
+            }
+            i += 1;
+        }
+        return new Series(col_name, out, "bool");
+    }
+
+    /// Encode a column as integer codes in first-seen order.
+    /// Returns ok(map("codes", int Series, "uniques", list)).
+    public fn factorize(self, col_name: string) {
+        if not self.cols.has(col_name) {
+            return err("factorize: no column named '" + col_name + "'");
+        }
+        let index_of = map();
+        let uniques = list();
+        let codes = list();
+        let i = 0;
+        while i < self.row_count() {
+            let v = self.cols[col_name][i];
+            let k = value_key(v);
+            if index_of.has(k) {
+                codes.push(index_of[k]);
+            } else {
+                let id = len(uniques);
+                index_of.set(k, id);
+                uniques.push(v);
+                codes.push(id);
+            }
+            i += 1;
+        }
+        return ok(map(
+            "codes", new Series(col_name, codes, "int"),
+            "uniques", uniques
+        ));
+    }
+
+    /// One-hot encode the given columns; other columns are carried over.
+    /// Dummy columns are named "col=value".
+    public fn get_dummies(self, cols = null, prefix_sep: string = "=") {
+        let targets = list();
+        if cols == null {
+            targets = core.copy_list(self.col_names);
+        } else {
+            let i = 0;
+            while i < len(cols) {
+                let name = string(cols[i]);
+                if not self.cols.has(name) {
+                    throw "get_dummies: no column named '" + name + "'";
+                }
+                targets.push(name);
+                i += 1;
+            }
+        }
+        let out_names = list();
+        let out = map();
+        let c = 0;
+        while c < len(self.col_names) {
+            let name = self.col_names[c];
+            let is_target = false;
+            let t = 0;
+            while t < len(targets) {
+                if targets[t] == name {
+                    is_target = true;
+                }
+                t += 1;
+            }
+            if is_target {
+                let levels = seen_values(self.cols[name]);
+                let lv = 0;
+                while lv < len(levels) {
+                    let dname = name + prefix_sep + string(levels[lv]);
+                    out_names.push(dname);
+                    out.set(dname, list());
+                    lv += 1;
+                }
+            } else {
+                out_names.push(name);
+                out.set(name, list());
+            }
+            c += 1;
+        }
+        let r = 0;
+        while r < self.row_count() {
+            c = 0;
+            while c < len(self.col_names) {
+                let name = self.col_names[c];
+                let is_target = false;
+                let t = 0;
+                while t < len(targets) {
+                    if targets[t] == name {
+                        is_target = true;
+                    }
+                    t += 1;
+                }
+                if is_target {
+                    let levels = seen_values(self.cols[name]);
+                    let here = value_key(self.cols[name][r]);
+                    let lv = 0;
+                    while lv < len(levels) {
+                        let dname = name + prefix_sep + string(levels[lv]);
+                        if value_key(levels[lv]) == here {
+                            out[dname].push(1);
+                        } else {
+                            out[dname].push(0);
+                        }
+                        lv += 1;
+                    }
+                } else {
+                    out[name].push(self.cols[name][r]);
+                }
+                c += 1;
+            }
+            r += 1;
+        }
+        let index = list();
+        let z = 0;
+        while z < self.row_count() {
+            index.push(z);
+            z += 1;
+        }
+        return new DataFrame(out_names, out, index);
+    }
+
+    /// Expand list-valued cells into one row per element (other columns repeat).
+    public fn explode(self, col_name: string) {
+        if not self.cols.has(col_name) {
+            throw "explode: no column named '" + col_name + "'";
+        }
+        let out_names = core.copy_list(self.col_names);
+        let out = map();
+        let c = 0;
+        while c < len(out_names) {
+            out.set(out_names[c], list());
+            c += 1;
+        }
+        let i = 0;
+        while i < self.row_count() {
+            let cell = self.cols[col_name][i];
+            let items = list();
+            if type_of(cell) == "list" {
+                items = cell;
+            } else {
+                items = list(cell);
+            }
+            let k = 0;
+            while k < len(items) {
+                c = 0;
+                while c < len(out_names) {
+                    let name = out_names[c];
+                    if name == col_name {
+                        out[name].push(items[k]);
+                    } else {
+                        out[name].push(self.cols[name][i]);
+                    }
+                    c += 1;
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        let index = list();
+        let z = 0;
+        while z < len(out[out_names[0]]) {
+            index.push(z);
+            z += 1;
+        }
+        return new DataFrame(out_names, out, index);
+    }
+
+    /// Concatenate another frame column-wise, aligning on row labels.
+    /// how: "outer" (union, default) or "inner" (intersection).
+    public fn concat_cols(self, other, how: string = "outer") {
+        let mode = how;
+        if mode != "inner" {
+            if mode != "outer" {
+                return err("concat_cols: how must be inner or outer");
+            }
+        }
+        let lpos = map();
+        let i = 0;
+        while i < self.row_count() {
+            lpos.set(value_key(self.index[i]), i);
+            i += 1;
+        }
+        let rpos = map();
+        i = 0;
+        while i < other.row_count() {
+            rpos.set(value_key(other.index[i]), i);
+            i += 1;
+        }
+        let order = list();
+        let seen = map();
+        i = 0;
+        while i < self.row_count() {
+            let k = value_key(self.index[i]);
+            if not seen.has(k) {
+                seen.set(k, true);
+                if mode == "outer" {
+                    order.push(list(self.index[i], k));
+                } elif rpos.has(k) {
+                    order.push(list(self.index[i], k));
+                }
+            }
+            i += 1;
+        }
+        if mode == "outer" {
+            i = 0;
+            while i < other.row_count() {
+                let k = value_key(other.index[i]);
+                if not seen.has(k) {
+                    seen.set(k, true);
+                    order.push(list(other.index[i], k));
+                }
+                i += 1;
+            }
+        }
+        let out_names = core.copy_list(self.col_names);
+        let right_names = list();
+        let c = 0;
+        while c < len(other.col_names) {
+            let name = other.col_names[c];
+            if self.cols.has(name) {
+                right_names.push(name + "_r");
+            } else {
+                right_names.push(name);
+            }
+            c += 1;
+        }
+        c = 0;
+        while c < len(right_names) {
+            out_names.push(right_names[c]);
+            c += 1;
+        }
+        let out = map();
+        c = 0;
+        while c < len(out_names) {
+            out.set(out_names[c], list());
+            c += 1;
+        }
+        let r = 0;
+        while r < len(order) {
+            let k = order[r][1];
+            c = 0;
+            while c < len(self.col_names) {
+                let name = self.col_names[c];
+                if lpos.has(k) {
+                    out[name].push(self.cols[name][lpos[k]]);
+                } else {
+                    out[name].push(null);
+                }
+                c += 1;
+            }
+            c = 0;
+            while c < len(other.col_names) {
+                let name = other.col_names[c];
+                if rpos.has(k) {
+                    out[right_names[c]].push(other.cols[name][rpos[k]]);
+                } else {
+                    out[right_names[c]].push(null);
+                }
+                c += 1;
+            }
+            r += 1;
+        }
+        let index = list();
+        let z = 0;
+        while z < len(order) {
+            index.push(order[z][0]);
+            z += 1;
+        }
+        return new DataFrame(out_names, out, index);
+    }
+
+    /// Use a column as the row index, dropping it from the data.
+    public fn set_index(self, col_name: string) {
+        if not self.cols.has(col_name) {
+            throw "set_index: no column named " + col_name;
+        }
+        let names = list();
+        let cols = map();
+        let c = 0;
+        while c < len(self.col_names) {
+            let name = self.col_names[c];
+            if name != col_name {
+                names.push(name);
+                cols.set(name, core.copy_list(self.cols[name]));
+            }
+            c += 1;
+        }
+        return new DataFrame(names, cols, core.copy_list(self.cols[col_name]));
+    }
+
+    /// Turn the row labels into an "index" column and reset to 0..n-1.
+    public fn reset_index(self) {
+        if self.cols.has("index") {
+            throw "reset_index: the frame already has a column called index";
+        }
+        let names = list("index");
+        let cols = map();
+        cols.set("index", core.copy_list(self.index));
+        let c = 0;
+        while c < len(self.col_names) {
+            let name = self.col_names[c];
+            names.push(name);
+            cols.set(name, core.copy_list(self.cols[name]));
+            c += 1;
+        }
+        let index = list();
+        let z = 0;
+        while z < self.row_count() {
+            index.push(z);
+            z += 1;
+        }
+        return new DataFrame(names, cols, index);
+    }
+
+    /// Reorder (and extend) rows to the given labels; missing labels are
+    /// null-filled, and labels not present are dropped.
+    public fn reindex(self, labels: list) {
+        let pos = map();
+        let i = 0;
+        while i < self.row_count() {
+            pos.set(value_key(self.index[i]), i);
+            i += 1;
+        }
+        let names = core.copy_list(self.col_names);
+        let cols = map();
+        let c = 0;
+        while c < len(names) {
+            cols.set(names[c], list());
+            c += 1;
+        }
+        let index = list();
+        let r = 0;
+        while r < len(labels) {
+            let k = value_key(labels[r]);
+            c = 0;
+            while c < len(names) {
+                let name = names[c];
+                if pos.has(k) {
+                    cols[name].push(self.cols[name][pos[k]]);
+                } else {
+                    cols[name].push(null);
+                }
+                c += 1;
+            }
+            index.push(labels[r]);
+            r += 1;
+        }
+        return new DataFrame(names, cols, index);
+    }
+
     /// Row positions in the given order (helper for subsetting).
     fn take_rows(self, positions: list) {
         let names = core.copy_list(self.col_names);
@@ -2286,13 +3643,37 @@ public class DataFrame {
         return body + "\n\n[" + string(m) + " rows x " + string(self.col_count()) + " columns]";
     }
 
-    /// Write CSV (headers + rows; null -> empty cell).
-    public fn to_csv(self, path: string) {
-        let res = write_csv(path, core.copy_list(self.col_names), self.row_values());
-        if res.is_err() {
-            return res;
+    /// Write CSV. Fields containing the separator, a quote or a newline are
+    /// quoted RFC-4180 style, so to_csv -> read_csv_df round-trips exactly.
+    /// `index` writes the row labels as a leading "index" column.
+    public fn to_csv(self, path: string, index: bool = false) {
+        let sep = ",";
+        let lines = list();
+        let head = list();
+        if index {
+            head.push("index");
         }
-        return ok(true);
+        let c = 0;
+        while c < len(self.col_names) {
+            head.push(csv_escape(self.col_names[c], sep));
+            c += 1;
+        }
+        lines.push(head.join(sep));
+        let i = 0;
+        while i < self.row_count() {
+            let cells = list();
+            if index {
+                cells.push(csv_escape(self.index[i], sep));
+            }
+            c = 0;
+            while c < len(self.col_names) {
+                cells.push(csv_escape(self.cols[self.col_names[c]][i], sep));
+                c += 1;
+            }
+            lines.push(cells.join(sep));
+            i += 1;
+        }
+        return write_text_file(path, lines.join("\n") + "\n");
     }
 
     /// Write JSON ({"columns": [...], "rows": [[...], ...]}).
@@ -2351,6 +3732,36 @@ fn is_nan_checked(v) -> bool {
         return is_nan(v);
     }
     return false;
+}
+
+// RFC-4180 field escaping for CSV output.
+fn csv_escape(v, sep: string) -> string {
+    if v == null {
+        return "";
+    }
+    if type_of(v) == "float" {
+        if is_nan(v) {
+            return "";
+        }
+    }
+    let t = string(v);
+    let need = false;
+    if t.contains(sep) {
+        need = true;
+    }
+    if t.contains("\"") {
+        need = true;
+    }
+    if t.contains("\n") {
+        need = true;
+    }
+    if t.contains("\r") {
+        need = true;
+    }
+    if need {
+        return "\"" + t.replace("\"", "\"\"") + "\"";
+    }
+    return t;
 }
 
 fn write_text_file(path: string, text: string) {

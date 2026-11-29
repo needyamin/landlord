@@ -224,6 +224,33 @@ fn main() {
     chk("series uniq", ll.series("v", list(1, 1, 2)).unique(), "[1, 2]");
     chk("json", ll.json_stringify(map("a", list(1, 2.5, "x", true, null))), "{\"a\":[1,2.5,\"x\",true,null]}");
 
+    // ---- axis-aware ordering & padding ----
+    let am = ll.array(list(list(3.0, 1.0), list(2.0, 4.0)), null);
+    chk("sort axis0", string(ll.sort(am, false, 0).to_list()), "[[2.0, 1.0], [3.0, 4.0]]");
+    chk("sort axis1", string(ll.sort(am, false, 1).to_list()), "[[1.0, 3.0], [2.0, 4.0]]");
+    chk("argsort axis0", string(ll.argsort(am, false, 0).to_list()), "[[1, 0], [0, 1]]");
+    chk("take axis1", string(ll.take(am, list(1, 0), 1).to_list()), "[[1.0, 3.0], [4.0, 2.0]]");
+    chk("compress axis1", string(ll.compress(am, ll.array(list(true, false), null), 1).to_list()), "[[3.0], [2.0]]");
+    let adup = ll.array(list(list(1.0, 2.0), list(3.0, 4.0), list(1.0, 2.0)), null);
+    chk("unique axis0", string(ll.unique(adup, 0).unwrap().to_list()), "[[1.0, 2.0], [3.0, 4.0]]");
+    let apad = ll.array(list(1.0, 2.0, 3.0), null);
+    chk("pad reflect", ll.pad(apad, 2, 0.0, "reflect").str(), "[3.0, 2.0, 1.0, 2.0, 3.0, 2.0, 1.0]");
+    chk("pad symmetric", ll.pad(apad, 2, 0.0, "symmetric").str(), "[2.0, 1.0, 1.0, 2.0, 3.0, 3.0, 2.0]");
+    chk("pad wrap", ll.pad(apad, 2, 0.0, "wrap").str(), "[2.0, 3.0, 1.0, 2.0, 3.0, 1.0, 2.0]");
+    chk("flip axis1", string(ll.flip(am, 1).to_list()), "[[1.0, 3.0], [4.0, 2.0]]");
+    chk("roll axis1", string(ll.roll(am, 1, 1).to_list()), "[[1.0, 3.0], [4.0, 2.0]]");
+    chk("diff axis1", string(ll.diff(am, 1, 1).to_list()), "[[-2.0], [2.0]]");
+    let arows = ll.apply_along_axis(am, fn(r) {
+        let acc = 0.0;
+        let i = 0;
+        while i < len(r) {
+            acc += r[i];
+            i += 1;
+        }
+        return acc;
+    }, 1);
+    chk("apply_along_axis", arows.str(), "[4.0, 6.0]");
+
     // ---- advanced indexing ----
     let cube = ll.arange(0.0, 24.0, 1.0).reshape(list(2, 3, 4));
     chk("slice rows", string(ll.slice(cube, list(0, list(0, 2), null)).to_list()), "[[0.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0]]");
@@ -378,6 +405,52 @@ fn main() {
     chk("sort_by", dts.sort_by(list("k", "v"), false).at(0, "v"), "10.0");
     chk("cut", string(dts.cut("v", 2).to_list()), "[0, 1, 0]");
     chk("sample", dts.sample(2, 5, false).unwrap().row_count(), "2");
+
+    // ---- csv options & round-trip ----
+    let cdf = ll.dataframe(map("a", list("x,y", "say \"hi\""), "b", list(1.5, null)));
+    cdf.to_csv("selftest_tmp.csv", true);
+    let crb = ll.read_csv_df("selftest_tmp.csv").unwrap();
+    chk("csv quoted", crb.at(0, "a"), "x,y");
+    chk("csv escaped", crb.at(1, "a"), "say \"hi\"");
+    chk("csv index col", crb.has_col("index"), "true");
+    chk("csv null", string(crb.at(1, "b")), "null");
+    chk("csv nrows", ll.read_csv_df("selftest_tmp.csv", ",", true, null, null, 0, 1).unwrap().row_count(), "1");
+    chk("csv dtype", type_of(ll.read_csv_df("selftest_tmp.csv", ",", true, "string").unwrap().at(0, "b")), "string");
+    chk("csv na_values", string(ll.read_csv_df("selftest_tmp.csv", ",", true, null, list("x,y")).unwrap().at(0, "a")), "null");
+
+    // ---- reshape ----
+    let rw = ll.dataframe(map("city", list("x", "y"), "jan", list(1.0, 2.0), "feb", list(3.0, 4.0)));
+    let rl = rw.melt(list("city"));
+    chk("melt shape", string(rl.shape()), "[4, 3]");
+    chk("melt roundtrip", string(rl.unstack("city", "variable", "value").unwrap().row_values()), "[[x, 1.0, 3.0], [y, 2.0, 4.0]]");
+    chk("stack rows", rw.stack().row_count(), "6");
+    chk("stack roundtrip", string(rw.stack().unstack("index", "variable", "value").unwrap().row_values()), "[[0, x, 1.0, 3.0], [1, y, 2.0, 4.0]]");
+    let sr2 = ll.series("v", list(1.0, 2.0, 3.0, 4.0, null));
+    chk("rolling min_periods", string(sr2.rolling(3, "mean", 1).to_list()), "[1.0, 1.5, 2.0, 3.0, 3.5]");
+    close("expanding", sr2.expanding("mean", 1).get(3), 2.5);
+    let ml2 = ll.dataframe(map("id", list(1, 2), "v", list(10.0, 20.0)));
+    let mr2 = ll.dataframe(map("key", list(1, 3), "v", list(100.0, 300.0)));
+    chk("merge indicator", string(ml2.merge(mr2, null, "outer", "id", "key", null, true).col("_merge").to_list()), "[both, left_only, right_only]");
+    let dd2 = ll.dataframe(map("k", list("a", "b", "a")));
+    chk("duplicated", string(dd2.duplicated(list("k")).to_list()), "[false, false, true]");
+    chk("factorize", string(dd2.factorize("k").unwrap()["codes"].to_list()), "[0, 1, 0]");
+    let ia2 = ll.dataframe(map("r", list("r1", "r2"), "x", list(1.0, 2.0))).set_index("r");
+    let ib2 = ll.dataframe(map("r", list("r2", "r3"), "y", list(30.0, 20.0))).set_index("r");
+    chk("concat_cols", string(ia2.concat_cols(ib2).row_values()), "[[1.0, null], [2.0, 30.0], [null, 20.0]]");
+    chk("reset_index", string(ia2.reset_index().col_names), "[index, x]");
+    chk("text upper", string(ll.series("n", list("ab", null)).text().upper().to_list()), "[AB, null]");
+    let sel2 = ll.array(list(1.0, 5.0, 9.0), null);
+    chk("select", string(ll.select(list(ll.less(sel2, 3.0), ll.greater(sel2, 7.0)), list(ll.full(list(3), -1.0), ll.full(list(3), 1.0)), 0.0).to_list()), "[-1.0, 0.0, 1.0]");
+    chk("histogram2d", string(ll.histogram2d(ll.array(list(0.0, 1.0), null), ll.array(list(0.0, 1.0), null), 2).unwrap()["counts"].to_list()), "[[1, 0], [0, 1]]");
+    chk("result_type", ll.result_type(ll.array(list(1, 2), null), ll.array(list(1.0), null)), "float");
+    rnd.set_seed(3);
+    chk("beta in range", string(ll.beta_sample(2.0, 5.0) >= 0.0), "true");
+    let bm2 = ll.ones(list(2, 2, 2));
+    chk("batched matmul", ll.shape_str(ll.matmul(bm2, bm2).shape), "(2, 2, 2)");
+    chk("einsum", string(ll.einsum("ij->ji", list(ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null))).to_list()), "[[1.0, 3.0], [2.0, 4.0]]");
+    let fx2 = ll.array(list(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), null);
+    chk("fft any len", string(ll.get2(ll.fft_any_len(fx2), 0, 0)), "21.0");
+    close("fft bin1", ll.get2(ll.fft_any_len(fx2), 1, 1), 5.196152422706632);
 
     // ---- distributions (pdf/pmf/quantile) ----
     close("t_pdf", ll.t_pdf(0.0, 10.0), 0.3891084);

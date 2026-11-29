@@ -250,42 +250,153 @@ public fn cumprod(a, axis = null) {
     return rd.cumprod_axis(a, axis);
 }
 
-/// First differences: out[i] = a[i+1] - a[i] (length n-1).
-public fn diff(a) {
-    core.check_array_pub("diff", a);
-    if len(a.shape) != 1 {
-        throw "diff: requires a 1-D array";
+// n-th differences of a plain list.
+fn diff_list(vals: list, n: int) -> list {
+    let cur = core.copy_list(vals);
+    let step = 0;
+    while step < n {
+        if len(cur) < 2 {
+            throw "diff: array is too short for n = " + string(n);
+        }
+        let next = list();
+        let i = 1;
+        while i < len(cur) {
+            next.push(core.to_float_safe(cur[i]) - core.to_float_safe(cur[i - 1]));
+            i += 1;
+        }
+        cur = next;
+        step += 1;
     }
-    let n = a.shape[0];
-    let data = list();
-    let i = 1;
-    while i < n {
-        data.push(core.to_float_safe(a.data[i]) - core.to_float_safe(a.data[i - 1]));
-        i += 1;
-    }
-    return new NDArray(list(n - 1), data, "float");
+    return cur;
 }
 
-/// Central-difference gradient (edges use one-sided differences).
-public fn gradient(a) {
-    core.check_array_pub("gradient", a);
-    if len(a.shape) != 1 {
-        throw "gradient: requires a 1-D array";
+// 1-D gradient of a plain list (edges one-sided, interior central).
+fn gradient_list(vals: list) -> list {
+    let n = len(vals);
+    let out = list();
+    if n == 1 {
+        out.push(0.0);
+        return out;
     }
-    let n = a.shape[0];
-    let data = list();
     let i = 0;
     while i < n {
         if i == 0 {
-            data.push(core.to_float_safe(a.data[1]) - core.to_float_safe(a.data[0]));
+            out.push(core.to_float_safe(vals[1]) - core.to_float_safe(vals[0]));
         } elif i == n - 1 {
-            data.push(core.to_float_safe(a.data[i]) - core.to_float_safe(a.data[i - 1]));
+            out.push(core.to_float_safe(vals[i]) - core.to_float_safe(vals[i - 1]));
         } else {
-            data.push((core.to_float_safe(a.data[i + 1]) - core.to_float_safe(a.data[i - 1])) / 2.0);
+            out.push((core.to_float_safe(vals[i + 1]) - core.to_float_safe(vals[i - 1])) / 2.0);
         }
         i += 1;
     }
-    return new NDArray(list(n), data, "float");
+    return out;
+}
+
+/// n-th differences along `axis` (null = last axis; 1-D arrays as before).
+public fn diff(a, n: int = 1, axis = null) {
+    core.check_array_pub("diff", a);
+    if n < 0 {
+        throw "diff: n must be non-negative";
+    }
+    if n == 0 {
+        return a.copy();
+    }
+    let nd = len(a.shape);
+    if nd == 1 {
+        if axis != null {
+            rd.normalize_axis("diff", 1, axis);
+        }
+        let cur = diff_list(core.copy_list(a.data), n);
+        return new NDArray(list(len(cur)), cur, "float");
+    }
+    if axis == null {
+        axis = nd - 1;
+    }
+    let ax = rd.normalize_axis("diff", nd, axis);
+    let split = rd.axis_split(a.shape, ax);
+    let outer = split[0];
+    let alen = split[1];
+    let inner = split[2];
+    if alen - n <= 0 {
+        throw "diff: axis of length " + string(alen) + " is too short for n = " + string(n);
+    }
+    let out_shape = core.copy_list(a.shape);
+    out_shape[ax] = alen - n;
+    let data = list();
+    let z = 0;
+    while z < outer * (alen - n) * inner {
+        data.push(0.0);
+        z += 1;
+    }
+    let o = 0;
+    while o < outer {
+        let i = 0;
+        while i < inner {
+            let vals = list();
+            let k = 0;
+            while k < alen {
+                vals.push(a.data[(o * alen + k) * inner + i]);
+                k += 1;
+            }
+            let d = diff_list(vals, n);
+            k = 0;
+            while k < len(d) {
+                data[(o * (alen - n) + k) * inner + i] = d[k];
+                k += 1;
+            }
+            i += 1;
+        }
+        o += 1;
+    }
+    return new NDArray(out_shape, data, "float");
+}
+
+/// Central-difference gradient along `axis` (null = last axis; edges use
+/// one-sided differences).
+public fn gradient(a, axis = null) {
+    core.check_array_pub("gradient", a);
+    let nd = len(a.shape);
+    if nd == 1 {
+        if axis != null {
+            rd.normalize_axis("gradient", 1, axis);
+        }
+        return new NDArray(list(a.shape[0]), gradient_list(core.copy_list(a.data)), "float");
+    }
+    if axis == null {
+        axis = nd - 1;
+    }
+    let ax = rd.normalize_axis("gradient", nd, axis);
+    let split = rd.axis_split(a.shape, ax);
+    let outer = split[0];
+    let alen = split[1];
+    let inner = split[2];
+    let data = list();
+    let z = 0;
+    while z < len(a.data) {
+        data.push(0.0);
+        z += 1;
+    }
+    let o = 0;
+    while o < outer {
+        let i = 0;
+        while i < inner {
+            let vals = list();
+            let k = 0;
+            while k < alen {
+                vals.push(a.data[(o * alen + k) * inner + i]);
+                k += 1;
+            }
+            let g = gradient_list(vals);
+            k = 0;
+            while k < alen {
+                data[(o * alen + k) * inner + i] = g[k];
+                k += 1;
+            }
+            i += 1;
+        }
+        o += 1;
+    }
+    return new NDArray(core.copy_list(a.shape), data, "float");
 }
 
 /// Simple moving average over `window` points (length n - window + 1).
@@ -1394,5 +1505,106 @@ public fn modes(a) {
     return ok(map(
         "values", new NDArray(list(len(vals)), vals, values.dtype),
         "counts", new NDArray(list(len(cnts)), cnts, "int")
+    ));
+}
+
+/// Weighted bincount: sum of weights per non-negative integer value.
+public fn bincount_weighted(a, weights, minlength: int = 0) {
+    core.check_array_pub("bincount_weighted", a);
+    core.check_array_pub("bincount_weighted", weights);
+    if a.size() != weights.size() {
+        throw "bincount_weighted: values and weights must have the same size";
+    }
+    let top = -1;
+    let i = 0;
+    while i < len(a.data) {
+        let v = int(a.data[i]);
+        if v > top {
+            top = v;
+        }
+        i += 1;
+    }
+    let size = top + 1;
+    if minlength > size {
+        size = minlength;
+    }
+    let out = list();
+    let z = 0;
+    while z < size {
+        out.push(0.0);
+        z += 1;
+    }
+    i = 0;
+    while i < len(a.data) {
+        let v = int(a.data[i]);
+        if v < 0 {
+            throw "bincount_weighted: values must be non-negative";
+        }
+        out[v] += core.to_float_safe(weights.data[i]);
+        i += 1;
+    }
+    return new NDArray(list(size), out, "float");
+}
+
+/// 2-D histogram of paired samples.
+/// Returns ok(map("counts" (bins x bins), "xedges", "yedges")).
+public fn histogram2d(x, y, bins: int = 10) {
+    core.check_array_pub("histogram2d", x);
+    core.check_array_pub("histogram2d", y);
+    if x.size() != y.size() {
+        throw "histogram2d: x and y must have the same size";
+    }
+    if bins <= 0 {
+        throw "histogram2d: bins must be positive";
+    }
+    let xmin = min(x, null);
+    let xmax = max(x, null);
+    let ymin = min(y, null);
+    let ymax = max(y, null);
+    let xw = (xmax - xmin) / float(bins);
+    let yw = (ymax - ymin) / float(bins);
+    if xw == 0.0 {
+        xw = 1.0;
+    }
+    if yw == 0.0 {
+        yw = 1.0;
+    }
+    let counts = list();
+    let z = 0;
+    while z < bins * bins {
+        counts.push(0);
+        z += 1;
+    }
+    let i = 0;
+    while i < len(x.data) {
+        let bx = int((core.to_float_safe(x.data[i]) - xmin) / xw);
+        let by = int((core.to_float_safe(y.data[i]) - ymin) / yw);
+        if bx < 0 {
+            bx = 0;
+        }
+        if bx >= bins {
+            bx = bins - 1;
+        }
+        if by < 0 {
+            by = 0;
+        }
+        if by >= bins {
+            by = bins - 1;
+        }
+        counts[bx * bins + by] += 1;
+        i += 1;
+    }
+    let xedges = list();
+    let yedges = list();
+    z = 0;
+    while z <= bins {
+        xedges.push(xmin + float(z) * xw);
+        yedges.push(ymin + float(z) * yw);
+        z += 1;
+    }
+    return ok(map(
+        "counts", new NDArray(list(bins, bins), counts, "int"),
+        "xedges", new NDArray(list(bins + 1), xedges, "float"),
+        "yedges", new NDArray(list(bins + 1), yedges, "float")
     ));
 }

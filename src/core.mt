@@ -1121,3 +1121,92 @@ fn render_1d(data: list, n: int, offset: int, dtype: string, precision: int, wid
     }
     return out + "]";
 }
+
+// ---------------------------------------------------------------------------
+// dtype introspection
+// ---------------------------------------------------------------------------
+
+/// Machine limits for the float dtype.
+public fn finfo(dtype = null) {
+    let d = dtype;
+    if d == null {
+        d = "float";
+    }
+    if d != "float" {
+        throw "finfo: only the float dtype exists (got " + string(d) + ")";
+    }
+    return map(
+        "dtype", "float",
+        "bits", 64,
+        "eps", 2.220446049250313e-16,
+        "max", 1.7976931348623157e308,
+        "min", -1.7976931348623157e308,
+        "tiny", 2.2250738585072014e-308
+    );
+}
+
+/// Machine limits for the int dtype.
+public fn iinfo(dtype = null) {
+    let d = dtype;
+    if d == null {
+        d = "int";
+    }
+    if d != "int" {
+        throw "iinfo: only the int dtype exists (got " + string(d) + ")";
+    }
+    return map(
+        "dtype", "int",
+        "bits", 64,
+        "max", 9223372036854775807,
+        "min", -9223372036854775807 - 1
+    );
+}
+
+fn dtype_rank(dtype: string) -> int {
+    if dtype == "bool" {
+        return 1;
+    }
+    if dtype == "int" {
+        return 2;
+    }
+    if dtype == "float" {
+        return 3;
+    }
+    return 3;
+}
+
+/// The dtype that results from combining two arrays or dtype names.
+public fn result_type(a, b) {
+    let da = a;
+    if is_array(a) {
+        da = a.dtype;
+    }
+    let db = b;
+    if is_array(b) {
+        db = b.dtype;
+    }
+    da = string(da);
+    db = string(db);
+    if dtype_rank(da) >= dtype_rank(db) {
+        return da;
+    }
+    return db;
+}
+
+/// True when values of `a` can be represented by dtype `b` without loss.
+public fn can_cast(a, b) -> bool {
+    let da = a;
+    if is_array(a) {
+        da = a.dtype;
+    }
+    let db = b;
+    if is_array(b) {
+        db = b.dtype;
+    }
+    da = string(da);
+    db = string(db);
+    if da == db {
+        return true;
+    }
+    return dtype_rank(db) > dtype_rank(da);
+}

@@ -160,6 +160,18 @@ public fn shape_str(shape: list) -> string {
 public fn array_str(a, precision: int = 4) -> string {
     return core.array_str(a, precision);
 }
+public fn finfo(dtype = null) {
+    return core.finfo(dtype);
+}
+public fn iinfo(dtype = null) {
+    return core.iinfo(dtype);
+}
+public fn result_type(a, b) {
+    return core.result_type(a, b);
+}
+public fn can_cast(a, b) -> bool {
+    return core.can_cast(a, b);
+}
 
 
 // ---------------------------------------------------------------------------
@@ -349,6 +361,12 @@ public fn logical_not(a) {
 public fn clip(a, lo, hi) {
     return ops.clip(a, lo, hi);
 }
+public fn select(condlist: list, choicelist: list, default = 0.0) {
+    return ops.select(condlist, choicelist, default);
+}
+public fn piecewise(a, condlist: list, funclist: list) {
+    return ops.piecewise(a, condlist, funclist);
+}
 public fn map_fn(a, fn_1) {
     return ops.map_fn(a, fn_1);
 }
@@ -400,17 +418,17 @@ public fn hstack(arrays: list) {
 public fn stack(arrays: list, axis: int = 0) {
     return manip.stack(arrays, axis);
 }
-public fn split(a, n: int) {
-    return manip.split(a, n);
+public fn split(a, n: int, axis: int = 0) {
+    return manip.split(a, n, axis);
 }
 public fn tile(a, reps: list) {
     return manip.tile(a, reps);
 }
-public fn repeat(a, n: int) {
-    return manip.repeat(a, n);
+public fn repeat(a, n: int, axis = null) {
+    return manip.repeat(a, n, axis);
 }
-public fn pad(a, pads, value) {
-    return manip.pad(a, pads, value);
+public fn pad(a, pads, value, mode: string = "constant") {
+    return manip.pad(a, pads, value, mode);
 }
 public fn fliplr(a) {
     return manip.fliplr(a);
@@ -418,11 +436,11 @@ public fn fliplr(a) {
 public fn flipud(a) {
     return manip.flipud(a);
 }
-public fn flip(a) {
-    return manip.flip(a);
+public fn flip(a, axis: int = 0) {
+    return manip.flip(a, axis);
 }
-public fn roll(a, shift: int) {
-    return manip.roll(a, shift);
+public fn roll(a, shift: int, axis: int = 0) {
+    return manip.roll(a, shift, axis);
 }
 public fn where(cond, x, y) {
     return manip.where(cond, x, y);
@@ -430,11 +448,11 @@ public fn where(cond, x, y) {
 public fn moveaxis(a, src: int, dst: int) {
     return manip.moveaxis(a, src, dst);
 }
-public fn take(a, indices) {
-    return manip.take(a, indices);
+public fn take(a, indices, axis = null) {
+    return manip.take(a, indices, axis);
 }
-public fn compress(a, mask) {
-    return manip.compress(a, mask);
+public fn compress(a, mask, axis = null) {
+    return manip.compress(a, mask, axis);
 }
 public fn nonzero(a) {
     return manip.nonzero(a);
@@ -442,11 +460,11 @@ public fn nonzero(a) {
 public fn count_nonzero(a) -> int {
     return manip.count_nonzero(a);
 }
-public fn argsort(a, descending: bool = false) {
-    return manip.argsort(a, descending);
+public fn argsort(a, descending: bool = false, axis = null) {
+    return manip.argsort(a, descending, axis);
 }
-public fn sort(a, descending: bool = false) {
-    return manip.sort(a, descending);
+public fn sort(a, descending: bool = false, axis = null) {
+    return manip.sort(a, descending, axis);
 }
 public fn sort_rows(a, col: int, descending: bool = false) {
     return manip.sort_rows(a, col, descending);
@@ -454,8 +472,11 @@ public fn sort_rows(a, col: int, descending: bool = false) {
 public fn unique_with_counts(a) {
     return manip.unique_with_counts(a);
 }
-public fn unique(a) {
-    return manip.unique(a);
+public fn unique(a, axis = null) {
+    return manip.unique(a, axis);
+}
+public fn apply_along_axis(a, fn_1, axis = null) {
+    return manip.apply_along_axis(a, fn_1, axis);
 }
 public fn isin(a, b) {
     return manip.isin(a, b);
@@ -480,6 +501,12 @@ public fn insert_at(a, index: int, value) {
 }
 public fn delete_at(a, index: int) {
     return manip.delete_at(a, index);
+}
+public fn chunked_apply(a, chunk_size: int, fn_1) {
+    return manip.chunked_apply(a, chunk_size, fn_1);
+}
+public fn chunked_fold(a, chunk_size: int, init, fn_2) {
+    return manip.chunked_fold(a, chunk_size, init, fn_2);
 }
 
 
@@ -706,6 +733,12 @@ public fn hilbert(n: int) {
 public fn vander(x, n: int) {
     return la.vander(x, n);
 }
+public fn tensordot(a, b, axes: int = 1) {
+    return la.tensordot(a, b, axes);
+}
+public fn einsum(spec: string, ops: list) {
+    return la.einsum(spec, ops);
+}
 
 
 // ---------------------------------------------------------------------------
@@ -775,11 +808,11 @@ public fn cumsum(a, axis = null) {
 public fn cumprod(a, axis = null) {
     return stats.cumprod(a, axis);
 }
-public fn diff(a) {
-    return stats.diff(a);
+public fn diff(a, n: int = 1, axis = null) {
+    return stats.diff(a, n, axis);
 }
-public fn gradient(a) {
-    return stats.gradient(a);
+public fn gradient(a, axis = null) {
+    return stats.gradient(a, axis);
 }
 public fn moving_average(a, window: int) {
     return stats.moving_average(a, window);
@@ -924,6 +957,12 @@ public fn robust_zscore(a) {
 }
 public fn modes(a) {
     return stats.modes(a);
+}
+public fn bincount_weighted(a, weights, minlength: int = 0) {
+    return stats.bincount_weighted(a, weights, minlength);
+}
+public fn histogram2d(x, y, bins: int = 10) {
+    return stats.histogram2d(x, y, bins);
 }
 
 
@@ -1408,6 +1447,21 @@ public fn polyint(coeffs, k: float = 0.0) {
 public fn polyroots(coeffs) {
     return num.polyroots(coeffs);
 }
+public fn fft_any_len(a) {
+    return num.fft_any_len(a);
+}
+public fn rfft(a) {
+    return num.rfft(a);
+}
+public fn fft2(a) {
+    return num.fft2(a);
+}
+public fn fftshift(a, axis: int = 0) {
+    return num.fftshift(a, axis);
+}
+public fn ifftshift(a, axis: int = 0) {
+    return num.ifftshift(a, axis);
+}
 
 
 // ---------------------------------------------------------------------------
@@ -1567,6 +1621,24 @@ public fn poisson(lambda: float) -> int {
 public fn exponential(rate: float) -> float {
     return rnd.exponential(rate);
 }
+public fn gamma(shape: float, scale: float = 1.0) -> float {
+    return rnd.gamma(shape, scale);
+}
+public fn beta_sample(a: float, b: float) -> float {
+    return rnd.beta_sample(a, b);
+}
+public fn chi2_sample(df: float) -> float {
+    return rnd.chi2_sample(df);
+}
+public fn t_sample(df: float) -> float {
+    return rnd.t_sample(df);
+}
+public fn lognormal_sample(mu: float = 0.0, sigma: float = 1.0) -> float {
+    return rnd.lognormal_sample(mu, sigma);
+}
+public fn weibull_sample(k: float, lam: float = 1.0) -> float {
+    return rnd.weibull_sample(k, lam);
+}
 public fn permutation(n: int) {
     return rnd.permutation(n);
 }
@@ -1642,8 +1714,8 @@ public fn series(name: string, values: list) {
 public fn dataframe(source) {
     return dfm.dataframe(source);
 }
-public fn read_csv_df(path: string) {
-    return dfm.read_csv_df(path);
+public fn read_csv_df(path: string, sep: string = ",", header: bool = true, dtype = null, na_values = null, skiprows: int = 0, nrows = null) {
+    return dfm.read_csv_df(path, sep, header, dtype, na_values, skiprows, nrows);
 }
 public fn json_stringify(v) -> string {
     return dfm.json_stringify(v);

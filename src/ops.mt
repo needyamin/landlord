@@ -1118,7 +1118,117 @@ public fn logical_not(a) {
 
 /// Elementwise clamp into [lo, hi] (dtype preserved).
 public fn clip(a, lo, hi) {
+    core.check_array_pub("clip", a);
+    // array bounds broadcast like maximum/minimum; scalar bounds keep the
+    // single-pass fast path
+    let lo_arr = core.is_array(lo);
+    let hi_arr = core.is_array(hi);
+    if lo_arr or hi_arr {
+        let out = a;
+        if lo_arr {
+            out = binop(out, lo, OP_MAX);
+        } elif lo != null {
+            out = binop(out, lo, OP_MAX);
+        }
+        if hi_arr {
+            out = binop(out, hi, OP_MIN);
+        } elif hi != null {
+            out = binop(out, hi, OP_MIN);
+        }
+        return out;
+    }
     return unop(a, U_CLIP, list(lo, hi));
+}
+
+/// Elementwise choice from the first condition that is true.
+/// condlist and choicelist are parallel lists of arrays; `default` fills the
+/// rest. This is numpy.select.
+public fn select(condlist: list, choicelist: list, default = 0.0) {
+    if len(condlist) == 0 {
+        throw "select: need at least one condition";
+    }
+    if len(condlist) != len(choicelist) {
+        throw "select: condlist and choicelist must be the same length";
+    }
+    let first = as_array(condlist[0]);
+    let n = first.size();
+    let k = 0;
+    while k < len(condlist) {
+        let c = as_array(condlist[k]);
+        if c.size() != n {
+            throw "select: every condition must have the same size";
+        }
+        let ch = as_array(choicelist[k]);
+        if ch.size() != 1 {
+            if ch.size() != n {
+                throw "select: choice " + string(k) + " has the wrong size";
+            }
+        }
+        k += 1;
+    }
+    let data = list();
+    let i = 0;
+    while i < n {
+        let v = default;
+        let taken = false;
+        k = 0;
+        while k < len(condlist) {
+            let c = as_array(condlist[k]);
+            if not taken {
+                if core.truthy(c.data[i]) {
+                    let ch = as_array(choicelist[k]);
+                    if ch.size() == 1 {
+                        v = ch.data[0];
+                    } else {
+                        v = ch.data[i];
+                    }
+                    taken = true;
+                }
+            }
+            k += 1;
+        }
+        data.push(v);
+        i += 1;
+    }
+    let dt = "float";
+    if type_of(default) == "int" {
+        dt = "int";
+    }
+    if type_of(default) == "bool" {
+        dt = "bool";
+    }
+    return new NDArray(core.copy_list(first.shape), data, dt);
+}
+
+/// Apply a different function (or constant) per region, first match wins.
+/// This is numpy.piecewise; the callbacks take a scalar and return a scalar.
+public fn piecewise(a, condlist: list, funclist: list) {
+    core.check_array_pub("piecewise", a);
+    if len(condlist) != len(funclist) {
+        throw "piecewise: condlist and funclist must be the same length";
+    }
+    let data = list();
+    let i = 0;
+    while i < len(a.data) {
+        let v = a.data[i];
+        let k = 0;
+        while k < len(condlist) {
+            let c = as_array(condlist[k]);
+            if core.truthy(c.data[i]) {
+                let f = funclist[k];
+                if type_of(f) == "function" {
+                    v = f(v);
+                } else {
+                    v = f;
+                }
+                break;
+            }
+            k += 1;
+        }
+        data.push(v);
+        i += 1;
+    }
+    return new NDArray(core.copy_list(a.shape), data, "float");
 }
 
 /// Apply a function to every element (numpy vectorize). The callback takes

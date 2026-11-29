@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>landlord — gap closure plan</title>
+<meta name="description" content="Checklist of NumPy and pandas capabilities still missing from the landlord package.">
+<style>
+  :root{
+    color-scheme: light;
+    --paper:#f4f1e9;
+    --card:#fbf9f4;
+    --ink:#1a1713;
+    --ink-2:#4b443a;
+    --ink-3:#8a8172;
+    --rule:#ddd5c5;
+    --rule-2:#e9e3d6;
+    --accent:#a83a1e;
+    --accent-2:#7c2810;
+    --tint:#f8ece7;
+    --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+    --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif;
+    --sans:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+    --ease:cubic-bezier(.22,1,.36,1);
+  }
+
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font:400 15px/1.55 var(--sans);
+    background-image:
+      linear-gradient(var(--rule-2) 1px, transparent 1px);
+    background-size:100% 44px;
+    background-position:0 0;
+  }
+
+  /* ---------- header ---------- */
+  .bar{
+    position:sticky; top:0; z-index:10;
+    background:var(--paper);
+    border-bottom:1px solid var(--rule);
+  }
+  .bar-inner{
+    max-width:1180px; margin:0 auto;
+    padding:22px 24px 0;
+    display:grid;
+    grid-template-columns:1fr auto;
+    gap:18px 28px;
+    align-items:end;
+  }
+  .eyebrow{
+    margin:0 0 6px;
+    font:600 10.5px/1 var(--mono);
+    letter-spacing:.16em;
+    text-transform:uppercase;
+    color:var(--accent);
+  }
+  h1{
+    margin:0;
+    font:400 clamp(1.7rem,3.4vw,2.6rem)/1.02 var(--serif);
+    letter-spacing:-.022em;
+  }
+  .sub{
+    margin:8px 0 0;
+    font-size:13.5px;
+    color:var(--ink-2);
+    max-width:64ch;
+    text-wrap:pretty;
+  }
+  .sub b{color:var(--ink); font-variant-numeric:tabular-nums}
+  .tally{white-space:nowrap; margin-left:.55em; color:var(--ink-3)}
+
+  .actions{display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end}
+  button{
+    font:600 10.5px/1 var(--mono);
+    letter-spacing:.12em;
+    text-transform:uppercase;
+    padding:10px 13px;
+    border:1px solid var(--ink-3);
+    background:transparent;
+    color:var(--ink);
+    border-radius:2px;
+    cursor:pointer;
+    transition:background .18s var(--ease), color .18s var(--ease), border-color .18s var(--ease);
+  }
+  button:hover{background:var(--ink); border-color:var(--ink); color:var(--card)}
+  button:active{transform:translateY(1px)}
+  button.primary{background:var(--accent); border-color:var(--accent); color:#fff}
+  button.primary:hover{background:var(--accent-2); border-color:var(--accent-2)}
+  button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+  .progress{
+    grid-column:1/-1;
+    height:2px; background:var(--rule);
+    margin-top:14px;
+    position:relative;
+  }
+  .progress span{
+    position:absolute; inset:0 auto 0 0;
+    width:0%;
+    background:var(--accent);
+    transition:width .4s var(--ease);
+  }
+
+  /* ---------- sections ---------- */
+  main{max-width:1180px; margin:0 auto; padding:0 24px 90px}
+
+  section{margin-top:46px}
+  .sec-head{
+    display:flex; align-items:baseline; gap:14px;
+    padding-bottom:9px;
+    border-bottom:1px solid var(--ink);
+  }
+  .num{
+    font:600 11px/1 var(--mono);
+    letter-spacing:.1em;
+    color:var(--accent);
+  }
+  h2{
+    margin:0;
+    font:400 clamp(1.15rem,1.9vw,1.45rem)/1.1 var(--serif);
+    letter-spacing:-.01em;
+  }
+  .note{
+    margin-left:auto;
+    font:400 11px/1.2 var(--mono);
+    letter-spacing:.04em;
+    color:var(--ink-3);
+    text-align:right;
+  }
+
+  .grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill,minmax(272px,1fr));
+    gap:12px;
+    margin-top:14px;
+  }
+
+  /* ---------- item ---------- */
+  .item{
+    position:relative;
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    padding:13px 15px 15px;
+    background:var(--card);
+    border:1px solid var(--rule);
+    border-radius:2px;
+    cursor:pointer;
+    transition:border-color .18s var(--ease), background .18s var(--ease), box-shadow .18s var(--ease), transform .18s var(--ease);
+  }
+  .item:hover{border-color:var(--ink-3); transform:translateY(-1px)}
+  .item:has(input:focus-visible){outline:2px solid var(--accent); outline-offset:2px}
+
+  .item input{
+    position:absolute; opacity:0; width:0; height:0;
+    pointer-events:none;
+  }
+
+  /* the checkbox sits ABOVE the title */
+  .top{
+    display:flex; align-items:center; gap:9px;
+    min-height:18px;
+  }
+  .box{
+    flex:none;
+    width:17px; height:17px;
+    border:1.5px solid var(--ink-3);
+    border-radius:2px;
+    display:grid; place-items:center;
+    background:var(--card);
+    transition:background .16s var(--ease), border-color .16s var(--ease);
+  }
+  .box::after{
+    content:"";
+    width:9px; height:5px;
+    border-left:2px solid #fff;
+    border-bottom:2px solid #fff;
+    transform:rotate(-45deg) scale(.5) translate(0,-1px);
+    opacity:0;
+    transition:opacity .13s var(--ease), transform .2s var(--ease);
+  }
+  .item input:checked ~ .top .box{background:var(--accent); border-color:var(--accent)}
+  .item input:checked ~ .top .box::after{opacity:1; transform:rotate(-45deg) scale(1) translate(0,-1px)}
+
+  .id{
+    font:600 10.5px/1 var(--mono);
+    letter-spacing:.12em;
+    color:var(--ink-3);
+    transition:color .16s var(--ease);
+  }
+  .item input:checked ~ .top .id{color:var(--accent)}
+
+  .spacer{flex:1}
+
+  .eff{
+    font:600 9.5px/1 var(--mono);
+    letter-spacing:.08em;
+    padding:3px 5px 2px;
+    border:1px solid var(--rule);
+    border-radius:2px;
+    color:var(--ink-3);
+  }
+  .eff[data-e="L"],.eff[data-e="XL"]{border-color:var(--ink-3); color:var(--ink-2)}
+  .eff[data-e="XL"]{border-color:var(--accent); color:var(--accent)}
+
+  .dots{display:inline-flex; gap:3px; align-items:center}
+  .dots i{display:block; width:4.5px; height:4.5px; border-radius:50%; background:var(--rule)}
+  .dots i.on{background:var(--ink-3)}
+  .item input:checked ~ .top .dots i.on{background:var(--accent)}
+
+  .name{
+    font:600 15px/1.25 var(--sans);
+    letter-spacing:-.008em;
+    margin-top:1px;
+  }
+  .desc{
+    font-size:12.8px;
+    line-height:1.5;
+    color:var(--ink-2);
+    text-wrap:pretty;
+  }
+  .desc code{
+    font:500 11.5px/1 var(--mono);
+    background:var(--rule-2);
+    padding:1px 4px;
+    border-radius:2px;
+    color:var(--ink);
+  }
+
+  .item:has(input:checked){
+    background:var(--tint);
+    border-color:var(--accent);
+    box-shadow:inset 3px 0 0 var(--accent);
+  }
+
+  /* completed work: settled, not selected */
+  .done-chip{
+    font:600 9px/1 var(--mono);
+    letter-spacing:.11em;
+    text-transform:uppercase;
+    color:var(--card);
+    background:var(--ink);
+    padding:3px 5px 2px;
+    border-radius:2px;
+  }
+  .item.is-done,
+  .item.is-done:has(input:checked){
+    background:var(--card);
+    border-color:var(--rule);
+    box-shadow:inset 3px 0 0 var(--ink);
+    cursor:default;
+    transform:none;
+  }
+  .item.is-done:hover{border-color:var(--rule); transform:none}
+  .item.is-done .name{color:var(--ink-2)}
+  .item.is-done .desc{color:var(--ink-3)}
+  .item.is-done .id{color:var(--ink-2)}
+  .blocked-chip{background:var(--ink-3)}
+  .item:has(.blocked-chip){border-style:dashed}
+  .item.is-done input:checked ~ .top .box{background:var(--ink); border-color:var(--ink)}
+  .item.is-done input:checked ~ .top .dots i.on{background:var(--ink-3)}
+
+  /* ---------- footer ---------- */
+  footer{
+    max-width:1180px; margin:0 auto; padding:0 24px 70px;
+    font-size:12px; color:var(--ink-3);
+    border-top:1px solid var(--rule);
+    padding-top:18px;
+    display:flex; gap:20px; flex-wrap:wrap;
+  }
+  footer b{color:var(--ink-2); font-weight:600}
+
+  .legend{
+    display:flex; gap:18px; flex-wrap:wrap;
+    margin-top:14px;
+    font:400 11px/1.4 var(--mono);
+    color:var(--ink-3);
+  }
+  .legend span{display:inline-flex; gap:6px; align-items:center}
+
+  @media (max-width:720px){
+    .bar-inner{grid-template-columns:1fr; padding-bottom:0}
+    .actions{justify-content:flex-start}
+    .note{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important}
+  }
+  @media print{
+    .bar{position:static}
+    .actions{display:none}
+    .item{break-inside:avoid}
+    body{background:#fff}
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="bar-inner">
+    <div>
+      <p class="eyebrow">landlord 0.4.0 · 502 exports · gap closure</p>
+      <h1>What to build next</h1>
+      <p class="sub">Tick what you want next, then <b>Copy list</b>.
+        <span class="tally"><b id="done">0</b> of <b id="total">0</b> complete · <b id="picked">0</b> picked</span></p>
+    </div>
+    <div class="actions">
+      <button id="rec">Select recommended</button>
+      <button id="clear">Clear</button>
+      <button id="copy" class="primary">Copy list</button>
+    </div>
+    <div class="progress"><span id="bar"></span></div>
+  </div>
+</header>
+
+<main id="sections"></main>
+
+<footer>
+  <span><b>Effort</b> S ≤ ½ day · M 1–3 days · L 1–2 weeks · XL design first</span>
+  <span><b>Dots</b> impact on day-to-day usability</span>
+  <span>Selection is stored in this browser only.</span>
+</footer>
+
+<script>
+const SECTIONS = [
+  {
+    num: "01", title: "Foundations",
+    note: "structural — decide before the rest",
+    items: [
+      { id:"F1", name:"Views, not copies", effort:"L", impact:3,
+        desc:"In NumPy <code>a[1:3][0] = 99</code> mutates the parent. Here every slice allocates, so in-place edits silently do nothing." },
+      { id:"F2", name:"Datetime dtype", effort:"XL", impact:3, rec:true,
+        desc:"No <code>Timestamp</code>, <code>date_range</code>, <code>resample</code> or timezones. The largest pandas gap, and the one that needs a design conversation." },
+      { id:"F3", name:"Index alignment", effort:"L", impact:3,
+        desc:"<code>df1 + df2</code> aligns on labels in pandas. Here arithmetic is strictly positional; the index is a label list that nothing reads." },
+      { id:"F4", name:"Complex dtype", effort:"L", impact:2,
+        desc:"FFT results are <code>(n, 2)</code> real pairs. No complex arrays means no natural spectra, no complex eig." },
+      { id:"F5", name:"In-place operators", effort:"L", impact:2,
+        desc:"No <code>a += 1</code> and no <code>out=</code> target. Every operation allocates a fresh buffer, which doubles peak memory." },
+      { id:"F6", name:"String dtype in arrays", effort:"M", impact:1,
+        desc:"Text lives only in DataFrame columns. <code>np.array(['a','b'])</code> has no counterpart." }
+    ]
+  },
+  {
+    num: "02", title: "Array parity",
+    note: "NumPy surface still missing",
+    items: [
+      { id:"A1", done:true, name:"axis= for sort and argsort", effort:"S", impact:3, rec:true,
+        desc:"Shipped: <code>sort(a, desc, axis)</code> and <code>argsort</code> take an axis (null = last). <code>sort(a, false, 0)</code> sorts each column." },
+      { id:"A2", done:true, name:"axis= for take, compress, unique", effort:"S", impact:3, rec:true,
+        desc:"Shipped: <code>take</code>, <code>compress</code> and <code>unique</code> accept <code>axis</code>; <code>unique(a, 0)</code> dedupes rows, sorted lexicographically." },
+      { id:"A3", done:true, name:"axis= for diff, gradient, roll, flip, repeat, split", effort:"S", impact:2,
+        desc:"Shipped: <code>diff(a, n, axis)</code>, <code>gradient</code>, <code>roll</code>, <code>flip</code>, <code>repeat</code> and <code>split</code> all take an axis." },
+      { id:"A4", done:true, name:"pad modes", effort:"S", impact:2,
+        desc:"Shipped: <code>pad(a, pads, value, mode)</code> supports edge, reflect, symmetric and wrap, folded for pads wider than the axis." },
+      { id:"A5", done:true, name:"Batched matmul, einsum, tensordot", effort:"M", impact:3,
+        desc:"Shipped: <code>matmul</code> handles (..., n, k) stacks, <code>tensordot(a, b, axes)</code>, and <code>einsum</code> for one or two operands (ij,jk-&gt;ik, ij-&gt;ji, i,i-&gt;, hadamard)." },
+      { id:"A6", name:"General eig and Schur", effort:"L", impact:3,
+        desc:"<code>eig</code> refuses non-symmetric matrices, so no complex eigenvalues — which rules out stability analysis and most of control theory." },
+      { id:"A7", done:true, name:"Arbitrary-length FFT, rfft, fft2", effort:"M", impact:3,
+        desc:"Shipped: <code>fft_any_len</code> (Bluestein chirp-z, verified bin-by-bin against the DFT for n=6), <code>rfft</code>, <code>fft2</code>, <code>fftshift</code>/<code>ifftshift</code>." },
+      { id:"A8", name:".npy / .npz binary I/O", effort:"S", impact:3, rec:true, blocked:true,
+        desc:"Blocked: the format stores raw little-endian float64, and Spid3r has no float-to-bits primitive (no <code>bit_cast</code>, no <code>to_bits</code>). <code>write_bytes</code> exists, so an int-only binary is possible; floats are not. Needs a runtime primitive first." },
+      { id:"A9", done:true, name:"apply_along_axis", effort:"S", impact:2,
+        desc:"Shipped: <code>apply_along_axis(a, fn, axis)</code> folds a closure over each slice; the result drops one dimension." },
+      { id:"A10", done:true, name:"More random distributions", effort:"M", impact:2,
+        desc:"Shipped: <code>gamma</code> (Marsaglia-Tsang), <code>beta_sample</code>, <code>chi2_sample</code>, <code>t_sample</code>, <code>lognormal_sample</code>, <code>weibull_sample</code>. Means verified over 2000 draws." },
+      { id:"A11", done:true, name:"clip with array bounds, select, piecewise", effort:"S", impact:1,
+        desc:"Shipped: <code>clip</code> accepts array bounds (broadcast), plus <code>select(condlist, choicelist, default)</code> and <code>piecewise(a, condlist, funclist)</code>." },
+      { id:"A12", done:true, name:"histogram2d, bincount with weights", effort:"S", impact:1,
+        desc:"Shipped: <code>histogram2d(x, y, bins)</code> returning counts + edges, and <code>bincount_weighted(a, w, minlength)</code>." },
+      { id:"A13", done:true, name:"dtype introspection", effort:"S", impact:1,
+        desc:"Shipped: <code>finfo</code>, <code>iinfo</code>, <code>result_type</code>, <code>can_cast</code>. Integer overflow still throws by design (the language has no wrapping)." }
+    ]
+  },
+  {
+    num: "03", title: "Data frame parity",
+    note: "pandas surface still missing",
+    items: [
+      { id:"D1", done:true, name:"read_csv options", effort:"M", impact:3, rec:true,
+        desc:"Shipped: <code>read_csv_df(path, sep, header, dtype, na_values, skiprows, nrows)</code> on an in-language RFC-4180 parser (quoted fields, doubled quotes, CRLF, blank lines)." },
+      { id:"D2", name:"Writer options and formats", effort:"M", impact:2, blocked:true, chip:"partial",
+        desc:"Half shipped: <code>to_csv(path, index)</code> now quotes RFC-4180 and round-trips exactly. Excel and Parquet need zip + binary primitives (same blocker as A8); SQL needs a driver." },
+      { id:"D3", name:"loc / iloc and partial assignment", effort:"L", impact:3,
+        desc:"<code>df.loc[mask, \"col\"] = v</code> is impossible. <code>set_col</code> replaces a whole column, so conditional updates need a rebuild." },
+      { id:"D4", done:true, name:"melt, stack, unstack", effort:"M", impact:3, rec:true,
+        desc:"Shipped: <code>melt(id_vars, value_vars, var_name, value_name)</code>, <code>stack()</code> and <code>unstack(index, columns, values)</code>. Encounter order is preserved, so melt -> unstack round-trips; duplicates are an error, not a silent aggregate." },
+      { id:"D5", done:true, name:"concat(axis=1) with alignment", effort:"M", impact:3,
+        desc:"Shipped: <code>concat_cols(other, how)</code> aligns on row labels (outer union or inner intersection), null-filling gaps and suffixing collisions." },
+      { id:"D6", done:true, name:"reindex, set_index, reset_index", effort:"M", impact:3,
+        desc:"Shipped: <code>set_index(col)</code>, <code>reset_index()</code> and <code>reindex(labels)</code> (reorder, null-fill, drop absent labels)." },
+      { id:"D7", done:true, name:"groupby depth", effort:"M", impact:3, rec:true,
+        desc:"Shipped: <code>groupby_agg(key, map(col, list(agg)))</code> with built-in mean/sum/count/min/max/std/median/first/last, and <code>transform(key, col, agg)</code> for same-length group values." },
+      { id:"D8", name:"MultiIndex", effort:"L", impact:2,
+        desc:"<code>groupby_multi</code> groups on composite keys, but there is no hierarchical index to carry the result." },
+      { id:"D9", done:true, name:".str accessor", effort:"M", impact:2,
+        desc:"Shipped as <code>series.text()</code> (the name <code>str</code> is taken by the renderer): contains, starts_with, ends_with, upper, lower, trim, replace, length, split." },
+      { id:"D10", done:true, name:"expanding, ewm, min_periods, center", effort:"S", impact:2,
+        desc:"Shipped: <code>rolling(w, agg, min_periods, center)</code> with a <code>count</code> agg, plus <code>expanding(agg, min_periods)</code> and <code>ewm(span)</code> on Series and DataFrame." },
+      { id:"D11", done:true, name:"merge options", effort:"S", impact:2,
+        desc:"Shipped: <code>left_on</code>/<code>right_on</code>, configurable <code>suffixes</code>, and an <code>indicator</code> column (both / left_only / right_only)." },
+      { id:"D12", done:true, name:"duplicated, between, factorize, get_dummies, explode", effort:"S", impact:2,
+        desc:"Shipped: <code>duplicated(subset)</code>, <code>between(col, lo, hi)</code>, <code>factorize(col)</code>, <code>get_dummies(cols)</code> and <code>explode(col)</code>." },
+      { id:"D13", name:"categorical dtype", effort:"L", impact:1,
+        desc:"No ordered categories, so no memory savings and no category-aware sorting." },
+      { id:"D14", name:"Expression query", effort:"M", impact:1,
+        desc:"<code>df.query(\"col\")</code> just filters on truthiness — it does not parse <code>\"a &gt; 3 and b == 'x'\"</code>." },
+      { id:"D15", name:"Plotting", effort:"L", impact:1,
+        desc:"No <code>df.plot</code>. Arguably out of scope for a numerical core." }
+    ]
+  },
+  {
+    num: "04", title: "Speed",
+    note: "not a feature gap, but the real ceiling",
+    items: [
+      { id:"P1", done:true, name:"Chunked map-reduce helper", effort:"M", impact:2,
+        desc:"Shipped: <code>chunked_apply(a, size, fn)</code> and <code>chunked_fold(a, size, init, fn)</code> — peak memory is one chunk, not a full copy." },
+      { id:"P2", name:"Vectorised kernels in the toolchain", effort:"XL", impact:2,
+        desc:"The only real fix for being ~100–1000× slower than NumPy. Needs work outside this package, in the Spid3r runtime." },
+      { id:"P3", done:true, name:"Publish a performance envelope", effort:"S", impact:2,
+        desc:"Shipped: <code>landlord bench</code> now sweeps n = 1e3…1e6, and the README carries the envelope table (0.7 µs/element, linear)." }
+    ]
+  }
+];
+
+const KEY = "landlord.plan.v1";
+const all = SECTIONS.flatMap(s => s.items);
+const byId = new Map(all.map(i => [i.id, i]));
+let selected = new Set();
+
+/* ---------- render ---------- */
+const root = document.getElementById("sections");
+
+function dots(n){
+  let out = '<span class="dots" aria-hidden="true">';
+  for (let i = 0; i < 3; i++) out += `<i class="${i < n ? "on" : ""}"></i>`;
+  return out + "</span>";
+}
+
+for (const sec of SECTIONS){
+  const el = document.createElement("section");
+  el.innerHTML = `
+    <div class="sec-head">
+      <span class="num">${sec.num}</span>
+      <h2>${sec.title}</h2>
+      <span class="note">${sec.note}</span>
+    </div>
+    <div class="grid">${sec.items.map(item => `
+      <label class="item${item.done ? " is-done" : ""}">
+        <input type="checkbox" data-id="${item.id}" aria-label="${item.name}"${item.done ? " checked disabled" : ""}>
+        <span class="top">
+          <span class="box" aria-hidden="true"></span>
+          <span class="id">${item.id}</span>
+          ${item.done ? '<span class="done-chip">done</span>' : (item.blocked ? '<span class="done-chip blocked-chip">' + (item.chip || "blocked") + '</span>' : '<span class="eff" data-e="' + item.effort + '">' + item.effort + '</span>')}
+          <span class="spacer"></span>
+          ${dots(item.impact)}
+        </span>
+        <span class="name">${item.name}</span>
+        <span class="desc">${item.desc}</span>
+      </label>`).join("")}
+    </div>`;
+  root.appendChild(el);
+}
+
+/* ---------- state ---------- */
+function load(){
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) selected = new Set(JSON.parse(raw).filter(id => byId.has(id)));
+  } catch (e) { selected = new Set(); }
+}
+
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify([...selected])); } catch (e) {}
+}
+
+function paint(){
+  document.querySelectorAll("input[data-id]").forEach(cb => {
+    const item = byId.get(cb.dataset.id);
+    cb.checked = (item && item.done) || selected.has(cb.dataset.id);
+  });
+  const total = all.length;
+  const done = all.filter(i => i.done).length;
+  const picked = all.filter(i => !i.done && selected.has(i.id)).length;
+  document.getElementById("done").textContent = done;
+  document.getElementById("total").textContent = total;
+  document.getElementById("picked").textContent = picked;
+  document.getElementById("bar").style.width = (total ? (done / total) * 100 : 0) + "%";
+}
+
+document.addEventListener("change", e => {
+  const cb = e.target.closest("input[data-id]");
+  if (!cb) return;
+  if (cb.checked) selected.add(cb.dataset.id);
+  else selected.delete(cb.dataset.id);
+  save(); paint();
+});
+
+/* ---------- actions ---------- */
+document.getElementById("rec").addEventListener("click", () => {
+  selected = new Set(all.filter(i => i.rec).map(i => i.id));
+  save(); paint();
+});
+
+document.getElementById("clear").addEventListener("click", () => {
+  selected.clear(); save(); paint();
+});
+
+function buildText(){
+  const picked = all.filter(i => !i.done && selected.has(i.id));
+  if (!picked.length) return "";
+  let out = `landlord — selected work (${picked.length})\n`;
+  for (const sec of SECTIONS){
+    const sel = sec.items.filter(i => !i.done && selected.has(i.id));
+    if (!sel.length) continue;
+    out += `\n${sec.title}\n`;
+    for (const i of sel) out += `- [x] ${i.id} · ${i.name} · ${i.effort}\n`;
+  }
+  return out;
+}
+
+document.getElementById("copy").addEventListener("click", async e => {
+  const btn = e.currentTarget;
+  const text = buildText();
+  if (!text){
+    btn.textContent = "Nothing selected";
+    setTimeout(() => (btn.textContent = "Copy list"), 1600);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  btn.textContent = "Copied ✓";
+  setTimeout(() => (btn.textContent = "Copy list"), 1600);
+});
+
+load(); paint();
+</script>
+</body>
+</html>

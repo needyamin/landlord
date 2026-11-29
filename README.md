@@ -23,7 +23,7 @@
 
 Everything is implemented in Spid3r itself on flat row-major storage, runs
 identically on the tree, VM and native (AOT) backends, and ships a built-in
-test suite: **490 self-test checks + 297 differential checks, all green**.
+test suite: **580 self-test checks + 337 differential checks, all green**.
 
 ```
        _                       _      _
@@ -62,7 +62,7 @@ fn main() {
 }
 ```
 
-A single `import "landlord/lib" as ll;` re-exports the whole API (501
+A single `import "landlord/lib" as ll;` re-exports the whole API (502
 functions). For method-style code, import the class types directly:
 
 ```spid3r
@@ -77,8 +77,8 @@ without installation:
 ```bash
 spid3r run examples/quickstart.mt
 spid3r run src/cli.mt demo        # guided tour
-spid3r run src/cli.mt selftest    # 490 assertions
-spid3r run tests/test_landlord.mt # 297 differential checks
+spid3r run src/cli.mt selftest    # 580 assertions
+spid3r run tests/test_landlord.mt # 337 differential checks
 spid3r test                       # tree == VM == native on every example
 ```
 
@@ -231,7 +231,22 @@ Division is IEEE-faithful, not a crash: `x / 0 -> inf/-inf`, `0 / 0 -> nan`
 `concatenate vstack hstack stack split tile repeat pad flip flipud fliplr
 roll take compress nonzero count_nonzero argsort sort sort_rows unique
 unique_with_counts isin tril triu meshgrid fill_diagonal append insert_at
-delete_at where`.
+delete_at where apply_along_axis`.
+
+Ordering and selection take an `axis` (null = last for n-D):
+
+```spid3r
+ll.sort(a, false, 0);          // sort each column
+ll.argsort(a, false, 1);       // indices per row
+ll.take(a, list(2, 0), 0);     // reorder rows (axis = null stays flat)
+ll.compress(a, mask, 1);       // keep columns where the mask is true
+ll.unique(a, 0);               // distinct rows, sorted lexicographically
+ll.diff(a, 1, 1);              // first difference along axis 1
+ll.gradient(a, 0);             // central differences down each column
+ll.roll(a, 2, 1); ll.flip(a, 1); ll.repeat(a, 2, 0); ll.split(a, 3, 1);
+ll.pad(a, 2, 0.0, "reflect");  // constant | edge | reflect | symmetric | wrap
+ll.apply_along_axis(a, fn(row) { ... }, 1);   // one scalar per slice
+```
 
 ### N-D reductions (`reduce`, surfaced through `stats`)
 
@@ -546,6 +561,8 @@ sequences on every backend.
 ```spid3r
 let df = ll.dataframe(map("name", list(...), "score", list(...)));
 df = ll.read_csv_df("data.csv");            // typed inference: int/float/bool
+df = ll.read_csv_df("t.tsv", "\t", true, null, list("NA", "-"), 2, 1000);
+//                 path, sep, header, dtype, na_values, skiprows, nrows
 
 df.col("score").mean();                     // Series reductions (null-safe)
 df.filter_rows(fn(r) { return r["score"] > 90.0; });
@@ -553,9 +570,15 @@ df.sort_values("score", true);
 df.assign("grade", fn(r) { return r["score"] >= 90.0; });
 
 df.groupby("dept", map("n", fn(rows) { return len(rows); }));
+df.groupby_agg("dept", map("revenue", list("mean", "sum")));  // revenue_mean, revenue_sum
+df.transform("dept", "revenue", "mean");    // same length as the frame
 df.join(other, "name", "left");             // inner / left / outer
 df.merge(other, list("dept", "team"), "left");  // multi-key, "_right" suffix
+df.merge(other, null, "outer", "id", "key", list("_l", "_r"), true);  // keys, suffixes, indicator
 df.pivot_table("dept", "quarter", "revenue", "sum");
+df.melt(list("dept"));                      // wide -> long (id_vars kept)
+df.stack();                                 // one (index, variable, value) per cell
+df.unstack("city", "variable", "value");    // long -> wide, no aggregation
 df.value_counts("dept");
 df.describe();                              // labelled: count/mean/std/25%/...
 df.info();                                  // dtypes + non-null counts
@@ -563,6 +586,9 @@ df.copy();                                  // deep copy (set_col mutates!)
 
 df.head(5); df.tail(5); df.at(0, "name"); df.irow(2);
 df.select_cols(list("name", "score"));
+df.set_index("name"); df.reset_index(); df.reindex(list("a", "b"));
+df.concat_cols(other, "outer");            // side by side, aligned on labels
+df.col("name").text().contains("an");      // string ops on a column
 df.drop_col("x"); df.rename_col("old", "new");
 df.drop_duplicates(list("dept"));
 df.nlargest("score", 3); df.nsmallest("score", 3);
@@ -572,14 +598,20 @@ df.shift("score", 1);                       // lagged Series
 df.diff_col("score", 1); df.pct_change("score", 1);
 df.cut("score", 4); df.qcut("score", 4);    // equal-width / equal-count bins
 df.sample(100, 7, false).unwrap();
-df.rolling("score", 3, "mean");             // aligned Series, nulls at the head
+df.rolling("score", 3, "mean");             // trailing window, nulls at the head
+df.rolling("score", 3, "mean", 1, true);    // min_periods 1, centred
+df.expanding("score", "sum"); df.ewm("score", 3);
+df.duplicated(list("dept")); df.between("score", 60.0, 90.0);
+df.factorize("dept"); df.get_dummies(list("dept")); df.explode("tags");
 df.apply_col("score", fn(v) { return v * 2.0; });
 df.corr();                                  // Pearson matrix of numeric cols
 df.fill_na(0.0, null); df.drop_na(null); df.is_na();
 df.concat_rows(other);
 df.str();                                   // aligned table, capped rows
 df.to_markdown();                           // GitHub-flavoured table
-df.to_csv("out.csv"); df.to_json("out.json");
+df.to_csv("out.csv");                       // RFC-4180 quoting, exact round-trip
+df.to_csv("out.csv", true);                 // + index column
+df.to_json("out.json");
 ll.read_json_df("out.json"); ll.json_stringify(anything);
 ```
 
@@ -664,6 +696,18 @@ sum axis1 400x1000:       ~272 ms
 SVD 40x40 (hilbert):      ~630 ms
 OLS 4000x4:               ~320 ms
 ```
+
+### Envelope
+
+Cost is linear at roughly **0.7 µs per element**, so:
+
+| elements | add / mean | use it for |
+|---|---|---|
+| 1e3 | ~1 ms | anything |
+| 1e4 | ~7 ms | interactive work |
+| 1e5 | ~70 ms | batch jobs |
+| 1e6 | ~0.7 s | one-off passes; prefer `chunked_apply` / `chunked_fold` |
+| 1e7 | ~7 s | streaming only — never materialise a second copy |
 
 Run `landlord bench` for the current machine.
 

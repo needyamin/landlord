@@ -110,7 +110,24 @@ def split_params(raw: str):
     parts = []
     depth = 0
     cur = ""
+    in_str = False
+    esc = False
+    quote = ""
     for ch in raw:
+        if in_str:
+            cur += ch
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == quote:
+                in_str = False
+            continue
+        if ch == '"' or ch == "'":
+            in_str = True
+            quote = ch
+            cur += ch
+            continue
         if ch == "(":
             depth += 1
         elif ch == ")":

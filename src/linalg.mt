@@ -51,6 +51,60 @@ fn check_matrix(who: string, a) {
 /// Matrix product (2-D x 2-D), matrix-vector (2-D x 1-D), vector-matrix
 /// (1-D x 2-D) or dot product (1-D x 1-D).
 public fn matmul(a, b) {
+    // batched matmul: (..., n, k) x (..., k, m) -> (..., n, m)
+    if len(a.shape) > 2 {
+        if len(b.shape) < 2 {
+            throw "matmul: batched left operand needs a 2-D right operand";
+        }
+        let batch = 1;
+        let i = 0;
+        while i < len(a.shape) - 2 {
+            batch *= a.shape[i];
+            i += 1;
+        }
+        let rows = a.shape[len(a.shape) - 2];
+        let kdim = a.shape[len(a.shape) - 1];
+        let b_rows = b.shape[len(b.shape) - 2];
+        let cols = b.shape[len(b.shape) - 1];
+        if kdim != b_rows {
+            throw "matmul: dimension mismatch " + core.shape_str(a.shape) + " x " + core.shape_str(b.shape);
+        }
+        let per_a = rows * kdim;
+        let per_b = b_rows * cols;
+        let per_c = rows * cols;
+        let data = list();
+        let z = 0;
+        while z < batch * per_c {
+            data.push(0.0);
+            z += 1;
+        }
+        let bi = 0;
+        while bi < batch {
+            let aoff = bi * per_a;
+            let boff = bi * per_b;
+            let coff = bi * per_c;
+            let r = 0;
+            while r < rows {
+                let p = 0;
+                while p < kdim {
+                    let av = core.to_float_safe(a.data[aoff + r * kdim + p]);
+                    if av != 0.0 {
+                        let c = 0;
+                        while c < cols {
+                            data[coff + r * cols + c] += av * core.to_float_safe(b.data[boff + p * cols + c]);
+                            c += 1;
+                        }
+                    }
+                    p += 1;
+                }
+                r += 1;
+            }
+            bi += 1;
+        }
+        let out_shape = core.copy_list(a.shape);
+        out_shape[len(out_shape) - 1] = cols;
+        return new NDArray(out_shape, data, "float");
+    }
     core.check_array_pub("matmul", a);
     core.check_array_pub("matmul", b);
     let ra = len(a.shape);
@@ -1651,4 +1705,220 @@ public fn vander(x, n: int) {
         i += 1;
     }
     return new NDArray(list(m, n), data, "float");
+}
+
+// ---------------------------------------------------------------------------
+// contractions
+// ---------------------------------------------------------------------------
+
+/// Contract the last `axes` dimensions of a with the first `axes` of b.
+public fn tensordot(a, b, axes: int = 1) {
+    check_matrix("tensordot", a);
+    check_matrix("tensordot", b);
+    if axes <= 0 {
+        throw "tensordot: axes must be positive";
+    }
+    let na = len(a.shape);
+    let nb = len(b.shape);
+    if axes > na {
+        throw "tensordot: axes exceeds the rank of a";
+    }
+    if axes > nb {
+        throw "tensordot: axes exceeds the rank of b";
+    }
+    let k = 0;
+    let ka = 1;
+    let i = na - axes;
+    while i < na {
+        ka *= a.shape[i];
+        i += 1;
+    }
+    let kb = 1;
+    i = 0;
+    while i < axes {
+        kb *= b.shape[i];
+        i += 1;
+    }
+    if ka != kb {
+        throw "tensordot: contracted sizes differ (" + string(ka) + " vs " + string(kb) + ")";
+    }
+    let rows = 1;
+    i = 0;
+    while i < na - axes {
+        rows *= a.shape[i];
+        i += 1;
+    }
+    let cols = 1;
+    i = axes;
+    while i < nb {
+        cols *= b.shape[i];
+        i += 1;
+    }
+    let data = list();
+    let z = 0;
+    while z < rows * cols {
+        data.push(0.0);
+        z += 1;
+    }
+    let r = 0;
+    while r < rows {
+        let c = 0;
+        while c < cols {
+            let acc = 0.0;
+            let t = 0;
+            while t < ka {
+                acc += core.to_float_safe(a.data[r * ka + t]) * core.to_float_safe(b.data[t * cols + c]);
+                t += 1;
+            }
+            data[r * cols + c] = acc;
+            c += 1;
+        }
+        r += 1;
+    }
+    let out_shape = list();
+    i = 0;
+    while i < na - axes {
+        out_shape.push(a.shape[i]);
+        i += 1;
+    }
+    i = axes;
+    while i < nb {
+        out_shape.push(b.shape[i]);
+        i += 1;
+    }
+    if len(out_shape) == 0 {
+        out_shape.push(1);
+    }
+    return new NDArray(out_shape, data, "float");
+}
+
+/// Einstein summation for one or two operands, e.g. "ij,jk->ik",
+/// "ij->ji", "ij->i", "i,i->", "ij,ij->ij".
+/// Repeated labels inside one operand are not supported (no diagonals).
+public fn einsum(spec: string, ops: list) {
+    if len(ops) < 1 {
+        throw "einsum: need at least one operand";
+    }
+    if len(ops) > 2 {
+        throw "einsum: at most two operands";
+    }
+    let parts = spec.split("->");
+    if len(parts) != 2 {
+        throw "einsum: spec must look like 'ij,jk->ik'";
+    }
+    let lhs = parts[0].split(",");
+    let rhs = parts[1].trim();
+    if len(lhs) != len(ops) {
+        throw "einsum: spec names " + string(len(lhs)) + " operands, got " + string(len(ops));
+    }
+    // dimension of each label
+    let dims = map();
+    let k = 0;
+    while k < len(lhs) {
+        let sub = lhs[k].trim();
+        let arr = ops[k];
+        core.check_array_pub("einsum", arr);
+        if len(sub) != len(arr.shape) {
+            throw "einsum: subscript '" + sub + "' has " + string(len(sub)) + " labels for a " + string(len(arr.shape)) + "-D operand";
+        }
+        let i = 0;
+        while i < len(sub) {
+            let ch = sub.slice(i, i + 1);
+            if dims.has(ch) {
+                if dims[ch] != arr.shape[i] {
+                    throw "einsum: label '" + ch + "' has conflicting sizes";
+                }
+            } else {
+                dims.set(ch, arr.shape[i]);
+            }
+            i += 1;
+        }
+        k += 1;
+    }
+    let out_labels = list();
+    let i2 = 0;
+    while i2 < len(rhs) {
+        out_labels.push(rhs.slice(i2, i2 + 1));
+        i2 += 1;
+    }
+    // every label not in the output is contracted
+    let all_labels = list();
+    let ks = dims.keys();
+    k = 0;
+    while k < len(ks) {
+        all_labels.push(string(ks[k]));
+        k += 1;
+    }
+    let out_shape = list();
+    k = 0;
+    while k < len(out_labels) {
+        if not dims.has(out_labels[k]) {
+            throw "einsum: output label '" + out_labels[k] + "' never appears on the left";
+        }
+        out_shape.push(dims[out_labels[k]]);
+        k += 1;
+    }
+    let total_out = 1;
+    k = 0;
+    while k < len(out_shape) {
+        total_out *= out_shape[k];
+        k += 1;
+    }
+    let data = list();
+    let z = 0;
+    while z < total_out {
+        data.push(0.0);
+        z += 1;
+    }
+    // odometer over every label
+    let idx = map();
+    k = 0;
+    while k < len(all_labels) {
+        idx.set(all_labels[k], 0);
+        k += 1;
+    }
+    let strides_out = core.compute_strides(out_shape);
+    let done = false;
+    while not done {
+        let acc = 1.0;
+        let kk = 0;
+        while kk < len(ops) {
+            let sub = lhs[kk].trim();
+            let arr = ops[kk];
+            let st = core.compute_strides(arr.shape);
+            let off = 0;
+            let i = 0;
+            while i < len(sub) {
+                off += idx[sub.slice(i, i + 1)] * st[i];
+                i += 1;
+            }
+            acc *= core.to_float_safe(arr.data[off]);
+            kk += 1;
+        }
+        let ooff = 0;
+        let i = 0;
+        while i < len(out_labels) {
+            ooff += idx[out_labels[i]] * strides_out[i];
+            i += 1;
+        }
+        data[ooff] += acc;
+        // advance the odometer (last label fastest)
+        let d = len(all_labels) - 1;
+        while d >= 0 {
+            let lab = all_labels[d];
+            idx[lab] += 1;
+            if idx[lab] < dims[lab] {
+                break;
+            }
+            idx[lab] = 0;
+            d -= 1;
+        }
+        if d < 0 {
+            done = true;
+        }
+    }
+    if len(out_shape) == 0 {
+        return data[0];
+    }
+    return new NDArray(out_shape, data, "float");
 }

@@ -197,6 +197,103 @@ public fn exponential(rate: float) -> float {
 }
 
 /// Random permutation of 0..n-1 as an int array.
+/// Gamma sample (shape k, scale theta) by Marsaglia-Tsang.
+public fn gamma(shape: float, scale: float = 1.0) -> float {
+    if shape <= 0.0 {
+        throw "gamma: shape must be positive";
+    }
+    if scale <= 0.0 {
+        throw "gamma: scale must be positive";
+    }
+    if shape < 1.0 {
+        // boost: Gamma(k) = Gamma(k+1) * U^(1/k)
+        let u = rand();
+        while u <= 0.0 {
+            u = rand();
+        }
+        return gamma(shape + 1.0, scale) * pow(u, 1.0 / shape);
+    }
+    let d = shape - 1.0 / 3.0;
+    let c = 1.0 / sqrt(9.0 * d);
+    let guard = 0;
+    while guard < 1000 {
+        let x = normal();
+        let v = 1.0 + c * x;
+        if v > 0.0 {
+            let v3 = v * v * v;
+            let u2 = rand();
+            if u2 < 1.0 - 0.0331 * x * x * x * x {
+                return scale * d * v3;
+            }
+            if mf.m_ln(u2) < 0.5 * x * x + d * (1.0 - v3 + mf.m_ln(v3)) {
+                return scale * d * v3;
+            }
+        }
+        guard += 1;
+    }
+    return scale * d;
+}
+
+/// Beta sample on [0, 1] as the ratio of two gammas.
+public fn beta_sample(a: float, b: float) -> float {
+    if a <= 0.0 {
+        throw "beta_sample: a must be positive";
+    }
+    if b <= 0.0 {
+        throw "beta_sample: b must be positive";
+    }
+    let x = gamma(a, 1.0);
+    let y = gamma(b, 1.0);
+    if x + y == 0.0 {
+        return 0.5;
+    }
+    return x / (x + y);
+}
+
+/// Chi-square sample with `df` degrees of freedom.
+public fn chi2_sample(df: float) -> float {
+    if df <= 0.0 {
+        throw "chi2_sample: df must be positive";
+    }
+    return gamma(0.5 * df, 2.0);
+}
+
+/// Student-t sample.
+public fn t_sample(df: float) -> float {
+    if df <= 0.0 {
+        throw "t_sample: df must be positive";
+    }
+    let z = normal();
+    let c = chi2_sample(df) / df;
+    if c <= 0.0 {
+        return z;
+    }
+    return z / sqrt(c);
+}
+
+/// Log-normal sample.
+public fn lognormal_sample(mu: float = 0.0, sigma: float = 1.0) -> float {
+    if sigma <= 0.0 {
+        throw "lognormal_sample: sigma must be positive";
+    }
+    return exp(mu + sigma * normal());
+}
+
+/// Weibull sample with shape k and scale lam.
+public fn weibull_sample(k: float, lam: float = 1.0) -> float {
+    if k <= 0.0 {
+        throw "weibull_sample: k must be positive";
+    }
+    if lam <= 0.0 {
+        throw "weibull_sample: lam must be positive";
+    }
+    let u = rand();
+    while u <= 0.0 {
+        u = rand();
+    }
+    return lam * pow(-mf.m_ln(u), 1.0 / k);
+}
+
 public fn permutation(n: int) {
     let data = list();
     let i = 0;

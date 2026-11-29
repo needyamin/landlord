@@ -787,3 +787,256 @@ public fn polyroots(coeffs) {
     }
     throw "polyroots: only degree <= 2 supported (use bisect/newton with polyval for higher degrees)";
 }
+
+// ---------------------------------------------------------------------------
+// arbitrary-length FFT (Bluestein) and friends
+// ---------------------------------------------------------------------------
+
+// Local roll so this module does not depend on manip.
+fn manip_roll(a, shift: int, axis: int) -> NDArray {
+    let n = a.shape[axis];
+    if n == 0 {
+        return a.copy();
+    }
+    let sft = shift % n;
+    if sft < 0 {
+        sft += n;
+    }
+    let outer = 1;
+    let i = 0;
+    while i < axis {
+        outer *= a.shape[i];
+        i += 1;
+    }
+    let inner = 1;
+    i = axis + 1;
+    while i < len(a.shape) {
+        inner *= a.shape[i];
+        i += 1;
+    }
+    let data = list();
+    let z = 0;
+    while z < len(a.data) {
+        data.push(a.data[z]);
+        z += 1;
+    }
+    let o = 0;
+    while o < outer {
+        let j = 0;
+        while j < inner {
+            let k = 0;
+            while k < n {
+                data[(o * n + k) * inner + j] = a.data[(o * n + (k - sft + n) % n) * inner + j];
+                k += 1;
+            }
+            j += 1;
+        }
+        o += 1;
+    }
+    return new NDArray(core.copy_list(a.shape), data, a.dtype);
+}
+
+// Complex FFT of any length; falls back to Bluestein's chirp-z algorithm.
+fn fft_any(re: list, im: list) -> list {
+    let n = len(re);
+    if n == 0 {
+        return list(list(), list());
+    }
+    if n == next_pow2(n) {
+        let res = fft_core(re, im, false);
+        let out = res.unwrap();
+        return list(out["re"], out["im"]);
+    }
+    let m = next_pow2(2 * n - 1);
+    // chirp w[k] = exp(-i pi k^2 / n)
+    let wr = list();
+    let wi = list();
+    let k = 0;
+    while k < n {
+        let ang = core.PI * float((k * k) % (2 * n)) / float(n);
+        wr.push(mf.m_cos(ang));
+        wi.push(-mf.m_sin(ang));
+        k += 1;
+    }
+    let ar = list();
+    let ai = list();
+    k = 0;
+    while k < m {
+        if k < n {
+            ar.push(core.to_float_safe(re[k]) * wr[k] - core.to_float_safe(im[k]) * wi[k]);
+            ai.push(core.to_float_safe(re[k]) * wi[k] + core.to_float_safe(im[k]) * wr[k]);
+        } else {
+            ar.push(0.0);
+            ai.push(0.0);
+        }
+        k += 1;
+    }
+    let br = list();
+    let bi = list();
+    k = 0;
+    while k < m {
+        br.push(0.0);
+        bi.push(0.0);
+        k += 1;
+    }
+    br[0] = 1.0;
+    k = 1;
+    while k < n {
+        let ang = core.PI * float((k * k) % (2 * n)) / float(n);
+        let cr = mf.m_cos(ang);
+        let ci = mf.m_sin(ang);
+        br[k] = cr;
+        bi[k] = ci;
+        br[m - k] = cr;
+        bi[m - k] = ci;
+        k += 1;
+    }
+    let fa = fft_core(ar, ai, false).unwrap();
+    let fb = fft_core(br, bi, false).unwrap();
+    let car = fa["re"];
+    let cai = fa["im"];
+    let cbr = fb["re"];
+    let cbi = fb["im"];
+    let pr = list();
+    let pi_ = list();
+    k = 0;
+    while k < m {
+        pr.push(car[k] * cbr[k] - cai[k] * cbi[k]);
+        pi_.push(car[k] * cbi[k] + cai[k] * cbr[k]);
+        k += 1;
+    }
+    // inverse via conjugation: IFFT(X) = conj(FFT(conj(X))) / m
+    let dr = list();
+    let di = list();
+    k = 0;
+    while k < m {
+        dr.push(pr[k]);
+        di.push(-pi_[k]);
+        k += 1;
+    }
+    let inv = fft_core(dr, di, false).unwrap();
+    let outr = list();
+    let outi = list();
+    k = 0;
+    while k < n {
+        let cr = inv["re"][k] / float(m);
+        let ci = -inv["im"][k] / float(m);
+        outr.push(cr * wr[k] - ci * wi[k]);
+        outi.push(cr * wi[k] + ci * wr[k]);
+        k += 1;
+    }
+    return list(outr, outi);
+}
+
+/// FFT of a real 1-D array of ANY length -> (n, 2) [re, im] pairs.
+public fn fft_any_len(a) {
+    core.check_array_pub("fft_any_len", a);
+    if len(a.shape) != 1 {
+        throw "fft_any_len: requires a 1-D array";
+    }
+    let re = list();
+    let im = list();
+    let i = 0;
+    while i < a.shape[0] {
+        re.push(core.to_float_safe(a.data[i]));
+        im.push(0.0);
+        i += 1;
+    }
+    let res = fft_any(re, im);
+    return pack_pairs(res[0], res[1]);
+}
+
+/// Real-input FFT: only the non-redundant half spectrum, n/2 + 1 bins.
+public fn rfft(a) {
+    core.check_array_pub("rfft", a);
+    let full = fft_any_len(a);
+    let n = a.shape[0];
+    let half = n / 2 + 1;
+    let data = list();
+    let i = 0;
+    while i < half {
+        data.push(full.data[i * 2]);
+        data.push(full.data[i * 2 + 1]);
+        i += 1;
+    }
+    return new NDArray(list(half, 2), data, "float");
+}
+
+/// 2-D FFT of a real matrix -> (rows, cols, 2).
+public fn fft2(a) {
+    core.check_array_pub("fft2", a);
+    if len(a.shape) != 2 {
+        throw "fft2: requires a 2-D array";
+    }
+    let rows = a.shape[0];
+    let cols = a.shape[1];
+    // rows first
+    let mid_re = list();
+    let mid_im = list();
+    let z = 0;
+    while z < rows * cols {
+        mid_re.push(0.0);
+        mid_im.push(0.0);
+        z += 1;
+    }
+    let r = 0;
+    while r < rows {
+        let rr = list();
+        let ri = list();
+        let c = 0;
+        while c < cols {
+            rr.push(core.to_float_safe(a.data[r * cols + c]));
+            ri.push(0.0);
+            c += 1;
+        }
+        let res = fft_any(rr, ri);
+        c = 0;
+        while c < cols {
+            mid_re[r * cols + c] = res[0][c];
+            mid_im[r * cols + c] = res[1][c];
+            c += 1;
+        }
+        r += 1;
+    }
+    // then columns
+    let out = list();
+    z = 0;
+    while z < rows * cols * 2 {
+        out.push(0.0);
+        z += 1;
+    }
+    let c2 = 0;
+    while c2 < cols {
+        let cr = list();
+        let ci = list();
+        r = 0;
+        while r < rows {
+            cr.push(mid_re[r * cols + c2]);
+            ci.push(mid_im[r * cols + c2]);
+            r += 1;
+        }
+        let res2 = fft_any(cr, ci);
+        r = 0;
+        while r < rows {
+            out[(r * cols + c2) * 2] = res2[0][r];
+            out[(r * cols + c2) * 2 + 1] = res2[1][r];
+            r += 1;
+        }
+        c2 += 1;
+    }
+    return new NDArray(list(rows, cols, 2), out, "float");
+}
+
+/// Shift the zero-frequency component to the centre (numpy.fft.fftshift).
+public fn fftshift(a, axis: int = 0) {
+    core.check_array_pub("fftshift", a);
+    let n = a.shape[axis];
+    return manip_roll(a, n / 2, axis);
+}
+
+/// Inverse of fftshift (same roll, opposite direction).
+public fn ifftshift(a, axis: int = 0) {
+    core.check_array_pub("ifftshift", a);
+    let n = a.shape[axis];
+    return manip_roll(a, -(n / 2), axis);
+}
