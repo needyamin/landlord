@@ -14,13 +14,13 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 MODULES = ["core", "ops", "manip", "indexing", "reduce", "linalg", "stats",
            "distributions", "tests", "timeseries", "signal", "numerics",
-           "optimize", "ml", "rand", "format", "dataframe"]
+           "optimize", "ml", "nn", "rand", "format", "dataframe"]
 ALIASES = {
     "core": "core", "ops": "ops", "manip": "manip", "indexing": "ix",
     "reduce": "rd", "linalg": "la", "stats": "stats", "signal": "sg",
     "numerics": "num", "optimize": "opt", "ml": "ml", "rand": "rnd",
     "format": "fmt", "dataframe": "dfm", "distributions": "dz",
-    "tests": "hyp", "timeseries": "tsx",
+    "tests": "hyp", "timeseries": "tsx", "nn": "nn",
 }
 # when two modules define the same public name, the owner wins
 OWNERS = {
@@ -74,6 +74,7 @@ import "signal" as sg;
 import "numerics" as num;
 import "optimize" as opt;
 import "ml" as ml;
+import "nn" as nn;
 import "rand" as rnd;
 import "format" as fmt;
 import "dataframe" as dfm;
@@ -94,6 +95,7 @@ SECTION_TITLES = {
     "numerics": "numerics: FFT, integration, roots, ODE, polynomials",
     "optimize": "optimize: minimisers & line searches",
     "ml": "ml: splitting, scaling, regression, clustering & metrics",
+    "nn": "nn: layers, losses, optimisers, data loading & model I/O",
     "rand": "rand: seeded randomness & distributions",
     "format": "format: number & table rendering",
     "dataframe": "dataframe: Series & DataFrame",

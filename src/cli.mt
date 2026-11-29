@@ -15,6 +15,8 @@ import "core" as core;
 import "ops" as ops;
 import "manip" as manip;
 import "format" as fmt;
+import "nn" as nn;
+import { Dense, ReLU, Sigmoid, Tanh, Softmax, Dropout, BatchNorm, LayerNorm, Embedding, Flatten, Sequential, Conv2D, Attention, DataLoader, SGD, Adam } from "nn";
 
 // ---------------------------------------------------------------------------
 // assertion plumbing
@@ -225,6 +227,7 @@ fn cmd_selftest() {
     test_numerics();
     test_optimize();
     test_ml();
+    test_nn();
     test_rand();
     test_format();
     test_dataframe();
@@ -1015,6 +1018,169 @@ fn test_ml() {
     let ww = ll.array(list(1.0, 1.0, 1.0, 1.0, 0.01), null);
     let wf = ll.wls(wX, wy, ww, true).unwrap();
     check_eq("wls slope near truth", string(ll.get1(wf["coef"], 0) < 3.0), "true");
+}
+
+fn test_nn() {
+    println("[nn]");
+    // initialisers
+    let w = nn.init_xavier_uniform(list(2, 3), 1);
+    check_eq("nn xavier shape", ll.shape_str(w.shape), "(2, 3)");
+    check_eq("nn xavier dtype", w.dtype, "float");
+    let h = nn.init_he_normal(list(4, 2), 7);
+    check_eq("nn he shape", ll.shape_str(h.shape), "(4, 2)");
+    let o = nn.init_orthogonal(list(3, 3), 1.0, 5);
+    let prod = ll.matmul(o, o.transpose());
+    check_close("nn orthogonal diag", ll.get2(prod, 0, 0), 1.0);
+    check_close("nn orthogonal offdiag", ll.get2(prod, 0, 1), 0.0);
+
+    // Dense analytic forward/backward
+    let d = new Dense(2, 1, 0);
+    d.W = ll.array(list(list(1.0), list(2.0)), null);
+    d.b = ll.array(list(list(0.0)), null);
+    let xin = ll.array(list(list(1.0, 2.0)), null);
+    let yf = d.forward(xin);
+    check_close("nn dense fwd", ll.get2(yf, 0, 0), 5.0);
+    let dx = d.backward(ll.array(list(list(1.0)), null));
+    check_close("nn dense dW0", ll.get2(d.dW, 0, 0), 1.0);
+    check_close("nn dense dW1", ll.get2(d.dW, 1, 0), 2.0);
+    check_close("nn dense db", ll.get2(d.db, 0, 0), 1.0);
+    check_close("nn dense dX", ll.get2(dx, 0, 1), 2.0);
+
+    // losses
+    let m = nn.loss_mse(ll.array(list(1.0, 2.0), null), ll.array(list(1.0, 4.0), null));
+    check_close("nn mse loss", m["loss"], 2.0);
+    check_close("nn mse grad", ll.get1(m["grad"], 1), 2.0);
+    let logits = ll.array(list(list(1.0, 2.0, 3.0), list(0.0, 0.0, 0.0)), null);
+    let ce = nn.loss_cross_entropy(ll.array(list(2, 0), null), logits);
+    check_close("nn cross entropy", ce["loss"], 0.7531091265539935);
+    let bz = nn.loss_bce_logits(ll.array(list(1.0, 0.0), null), ll.array(list(0.5, -0.5), null));
+    check_close("nn bce logits", bz["loss"], 0.4740769841801067);
+    let hg = nn.loss_hinge(ll.array(list(1.0, -1.0), null), ll.array(list(0.5, 0.5), null));
+    check_close("nn hinge", hg["loss"], 1.0);
+    let kl = nn.loss_kl(ll.array(list(0.5, 0.5), null), ll.array(list(0.25, 0.75), null));
+    check_close("nn kl", kl["loss"], 0.14384103622589042);
+
+    // activations
+    let rl = new ReLU();
+    let rf = rl.forward(ll.array(list(list(-1.0, 2.0)), null));
+    check_close("nn relu fwd", ll.get2(rf, 0, 1), 2.0);
+    let rb = rl.backward(ll.ones(list(1, 2)));
+    check_close("nn relu bwd", ll.get2(rb, 0, 0), 0.0);
+    let sg = new Sigmoid();
+    let sf = sg.forward(ll.array(list(list(0.0)), null));
+    check_close("nn sigmoid fwd", ll.get2(sf, 0, 0), 0.5);
+    check_close("nn sigmoid bwd", ll.get2(sg.backward(ll.ones(list(1, 1))), 0, 0), 0.25);
+    let sm = new Softmax();
+    sm.forward(ll.array(list(list(0.0, 0.0)), null));
+    let smb = sm.backward(ll.array(list(list(1.0, 0.0)), null));
+    check_close("nn softmax bwd0", ll.get2(smb, 0, 0), 0.25);
+    check_close("nn softmax bwd1", ll.get2(smb, 0, 1), -0.25);
+
+    // normalisation layers
+    let bx = ll.array(list(list(1.0, 2.0), list(3.0, 6.0), list(5.0, 10.0)), null);
+    let bn = new BatchNorm(2);
+    let bo = bn.forward(bx);
+    check_close("nn bn col mean", ll.get1(ll.mean(bo, 0), 0), 0.0);
+    check_eq("nn bn col var", string(ll.get1(ll.var(bo, 0, 0), 0) > 0.999), "true");
+    let ln = new LayerNorm(2);
+    let lo = ln.forward(bx);
+    check_close("nn ln row mean", ll.get1(ll.mean(lo, 1), 0), 0.0);
+    check_eq("nn ln row spread", string(ll.get2(lo, 0, 1) > 0.999), "true");
+
+    // convolution: ones kernel over 3x3
+    let conv = new Conv2D(1, 1, 2, 1, 0, 0);
+    conv.W = ll.array(list(list(1.0), list(1.0), list(1.0), list(1.0)), null);
+    conv.b = ll.array(list(list(0.0)), null);
+    let img = ll.array(list(list(list(
+        list(1.0, 2.0, 3.0), list(4.0, 5.0, 6.0), list(7.0, 8.0, 9.0)
+    ))), null);
+    let co = conv.forward(img);
+    check_eq("nn conv shape", ll.shape_str(co.shape), "(1, 1, 2, 2)");
+    check_close("nn conv 00", ll.get1(ll.array(list(co.data[0]), null), 0), 12.0);
+    check_close("nn conv 11", co.data[3], 28.0);
+    let cdx = conv.backward(ll.ones(list(1, 1, 2, 2)));
+    check_close("nn conv dW0", ll.get2(conv.dW, 0, 0), 12.0);
+    check_close("nn conv dx center", cdx.data[4], 4.0);
+
+    // attention
+    let att = new Attention(3, 4);
+    let seq = ll.array(list(
+        list(0.5, -0.2, 0.1), list(0.1, 0.3, -0.4), list(-0.3, 0.2, 0.6)
+    ), null);
+    let ao = att.forward(seq);
+    check_eq("nn attention shape", ll.shape_str(ao.shape), "(3, 3)");
+    let adx = att.backward(ll.ones(list(3, 3)));
+    check_eq("nn attention dx shape", ll.shape_str(adx.shape), "(3, 3)");
+
+    // embedding
+    let emb = new Embedding(5, 3, 1);
+    let eo = emb.forward(ll.array(list(0, 2, 2), null));
+    check_eq("nn embedding shape", ll.shape_str(eo.shape), "(3, 3)");
+
+    // data loader
+    let X = ll.array(list(
+        list(1.0, 2.0), list(3.0, 4.0), list(5.0, 6.0), list(7.0, 8.0), list(9.0, 10.0)
+    ), null);
+    let yv = ll.array(list(0.0, 1.0, 0.0, 1.0, 0.0), null);
+    let dl = new DataLoader(X, yv, 2, false, 0);
+    check_eq("nn loader batches", dl.num_batches(), "3");
+    let bs = dl.batches(0);
+    check_eq("nn loader batch rows", bs[0]["X"].shape[0], "2");
+    check_eq("nn loader last size", bs[2]["size"], "1");
+
+    // optimiser step
+    let q = ll.array(list(list(1.0, 2.0)), null);
+    let pl = list(map("name", "q", "value", q, "grad", ll.array(list(list(0.5, -0.5)), null)));
+    let sgd = new SGD(pl, 0.1);
+    sgd.step(pl);
+    check_close("nn sgd step", q.data[0], 0.95);
+
+    // schedules
+    check_close("nn lr warmup", nn.lr_cosine(0, 1.0, 0.0, 100, 10), 0.1);
+    check_close("nn lr cosine end", nn.lr_cosine(100, 1.0, 0.0, 100, 10), 0.0);
+    check_close("nn lr step", nn.lr_step(10, 1.0, 0.5, 5), 0.25);
+
+    // metrics
+    let yt = ll.array(list(0, 0, 1, 1), null);
+    let sc = ll.array(list(0.1, 0.4, 0.35, 0.8), null);
+    check_close("nn roc auc", nn.roc_auc(yt, sc).unwrap(), 0.75);
+    let scores = ll.array(list(list(0.1, 0.8, 0.1), list(0.7, 0.2, 0.1), list(0.1, 0.1, 0.8)), null);
+    check_close("nn top1", nn.top_k_accuracy(ll.array(list(1, 0, 2), null), scores, 1).unwrap(), 1.0);
+    check_close("nn mcc", nn.matthews_corrcoef(ll.array(list(1, 1, 0, 0), null), ll.array(list(1, 0, 1, 0), null)).unwrap(), 0.0);
+    check_close("nn balanced acc", nn.balanced_accuracy(ll.array(list(1, 1, 0, 0), null), ll.array(list(1, 0, 1, 0), null)).unwrap(), 0.5);
+
+    // checkpoint round trip
+    let ps = list(
+        map("name", "W", "value", ll.array(list(list(1.5, 2.5), list(3.5, 4.5)), null)),
+        map("name", "b", "value", ll.array(list(list(-1.0, 0.0)), null))
+    );
+    let sr = nn.save_model("selftest_tmp_nn.json", ps, map("epoch", 3));
+    check_eq("nn save ok", string(not sr.is_err()), "true");
+    let loaded = nn.load_model("selftest_tmp_nn.json").unwrap();
+    check_eq("nn load count", len(loaded["params"]), "2");
+    check_close("nn load value", ll.get2(loaded["params"][0]["value"], 1, 1), 4.5);
+
+    // end-to-end: XOR converges with Adam
+    let XX = ll.array(list(
+        list(0.0, 0.0), list(0.0, 1.0), list(1.0, 0.0), list(1.0, 1.0)
+    ), null);
+    let YY = ll.array(list(0.0, 1.0, 1.0, 0.0), null);
+    let net = new Sequential(list(new Dense(2, 8, 11), new Tanh(), new Dense(8, 1, 12)));
+    let nparams = net.params();
+    let adam = new Adam(nparams, 0.05);
+    let ep = 0;
+    let last = 1.0;
+    while ep < 2000 {
+        let lg = net.forward(XX);
+        let l = nn.loss_bce_logits(YY, lg);
+        last = l["loss"];
+        let _g = net.backward(l["grad"]);
+        adam.step(nparams);
+        ep += 1;
+    }
+    check_eq("nn xor converged", string(last < 0.05), "true");
+    let pr = net.forward(XX);
+    check_eq("nn xor separates", string(pr.data[0] < 0.0 and pr.data[1] > 0.0), "true");
 }
 
 fn test_inference() {

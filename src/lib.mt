@@ -33,6 +33,7 @@ import "signal" as sg;
 import "numerics" as num;
 import "optimize" as opt;
 import "ml" as ml;
+import "nn" as nn;
 import "rand" as rnd;
 import "format" as fmt;
 import "dataframe" as dfm;
@@ -1578,6 +1579,144 @@ public fn wls(X, y, w, add_intercept: bool = true) {
 }
 public fn logistic(X, y, add_intercept: bool = true, iters: int = 50, tol: float = 1.0e-8) {
     return ml.logistic(X, y, add_intercept, iters, tol);
+}
+
+
+// ---------------------------------------------------------------------------
+// nn: layers, losses, optimisers, data loading & model I/O
+// ---------------------------------------------------------------------------
+
+public fn nn_zeros(shape: list) {
+    return nn.nn_zeros(shape);
+}
+public fn nn_ones(shape: list) {
+    return nn.nn_ones(shape);
+}
+public fn softmax_rows(a) {
+    return nn.softmax_rows(a);
+}
+public fn log_softmax_rows(a) {
+    return nn.log_softmax_rows(a);
+}
+public fn init_zeros(shape: list) {
+    return nn.init_zeros(shape);
+}
+public fn init_ones(shape: list) {
+    return nn.init_ones(shape);
+}
+public fn init_normal(shape: list, mean: float = 0.0, std: float = 1.0, seed: int = 0) {
+    return nn.init_normal(shape, mean, std, seed);
+}
+public fn init_uniform(shape: list, lo: float = -1.0, hi: float = 1.0, seed: int = 0) {
+    return nn.init_uniform(shape, lo, hi, seed);
+}
+public fn init_xavier_uniform(shape: list, seed: int = 0) {
+    return nn.init_xavier_uniform(shape, seed);
+}
+public fn init_xavier_normal(shape: list, seed: int = 0) {
+    return nn.init_xavier_normal(shape, seed);
+}
+public fn init_he_normal(shape: list, seed: int = 0) {
+    return nn.init_he_normal(shape, seed);
+}
+public fn init_he_uniform(shape: list, seed: int = 0) {
+    return nn.init_he_uniform(shape, seed);
+}
+public fn init_orthogonal(shape: list, gain: float = 1.0, seed: int = 0) {
+    return nn.init_orthogonal(shape, gain, seed);
+}
+public fn act_relu(a) {
+    return nn.act_relu(a);
+}
+public fn act_sigmoid(a) {
+    return nn.act_sigmoid(a);
+}
+public fn act_tanh(a) {
+    return nn.act_tanh(a);
+}
+public fn act_leaky_relu(a, alpha: float = 0.01) {
+    return nn.act_leaky_relu(a, alpha);
+}
+public fn loss_mse(y_true, y_pred) {
+    return nn.loss_mse(y_true, y_pred);
+}
+public fn loss_mae(y_true, y_pred) {
+    return nn.loss_mae(y_true, y_pred);
+}
+public fn loss_cross_entropy(y_true, logits) {
+    return nn.loss_cross_entropy(y_true, logits);
+}
+public fn loss_bce(y_true, y_prob) {
+    return nn.loss_bce(y_true, y_prob);
+}
+public fn loss_bce_logits(y_true, logits) {
+    return nn.loss_bce_logits(y_true, logits);
+}
+public fn loss_hinge(y_pm1, scores) {
+    return nn.loss_hinge(y_pm1, scores);
+}
+public fn loss_kl(p, q) {
+    return nn.loss_kl(p, q);
+}
+public fn grad_norm(params: list) -> float {
+    return nn.grad_norm(params);
+}
+public fn clip_grad_norm(params: list, max_norm: float) -> float {
+    return nn.clip_grad_norm(params, max_norm);
+}
+public fn clip_grad_value(params: list, clip: float) {
+    return nn.clip_grad_value(params, clip);
+}
+public fn lr_constant(step: int, base: float) -> float {
+    return nn.lr_constant(step, base);
+}
+public fn lr_step(step: int, base: float, gamma: float, every: int) -> float {
+    return nn.lr_step(step, base, gamma, every);
+}
+public fn lr_exponential(step: int, base: float, gamma: float) -> float {
+    return nn.lr_exponential(step, base, gamma);
+}
+public fn lr_cosine(step: int, base: float, min_lr: float = 0.0, total: int = 1000, warmup: int = 0) -> float {
+    return nn.lr_cosine(step, base, min_lr, total, warmup);
+}
+public fn lr_linear_warmup(step: int, base: float, warmup: int) -> float {
+    return nn.lr_linear_warmup(step, base, warmup);
+}
+public fn make_loader(X, y, batch_size: int = 32, shuffle: bool = true, seed: int = 0) {
+    return nn.make_loader(X, y, batch_size, shuffle, seed);
+}
+public fn roc_auc(y_true, y_score) {
+    return nn.roc_auc(y_true, y_score);
+}
+public fn roc_curve(y_true, y_score) {
+    return nn.roc_curve(y_true, y_score);
+}
+public fn precision_recall_curve(y_true, y_score) {
+    return nn.precision_recall_curve(y_true, y_score);
+}
+public fn average_precision(y_true, y_score) {
+    return nn.average_precision(y_true, y_score);
+}
+public fn log_loss(y_true, y_prob) {
+    return nn.log_loss(y_true, y_prob);
+}
+public fn top_k_accuracy(y_true, scores, k: int = 1) {
+    return nn.top_k_accuracy(y_true, scores, k);
+}
+public fn matthews_corrcoef(y_true, y_pred) {
+    return nn.matthews_corrcoef(y_true, y_pred);
+}
+public fn balanced_accuracy(y_true, y_pred) {
+    return nn.balanced_accuracy(y_true, y_pred);
+}
+public fn save_model(path: string, params: list, meta) {
+    return nn.save_model(path, params, meta);
+}
+public fn load_model(path: string) {
+    return nn.load_model(path);
+}
+public fn load_into(params: list, loaded: list) {
+    return nn.load_into(params, loaded);
 }
 
 

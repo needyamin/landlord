@@ -23,7 +23,7 @@
 
 Everything is implemented in Spid3r itself on flat row-major storage, runs
 identically on the tree, VM and native (AOT) backends, and ships a built-in
-test suite: **580 self-test checks + 337 differential checks, all green**.
+test suite: **630 self-test checks + 337 differential checks, all green**.
 
 ```
        _                       _      _
@@ -77,7 +77,7 @@ without installation:
 ```bash
 spid3r run examples/quickstart.mt
 spid3r run src/cli.mt demo        # guided tour
-spid3r run src/cli.mt selftest    # 580 assertions
+spid3r run src/cli.mt selftest    # 630 assertions
 spid3r run tests/test_landlord.mt # 337 differential checks
 spid3r test                       # tree == VM == native on every example
 ```
@@ -128,6 +128,7 @@ landlord help        usage
 | `src/numerics.mt` | FFT, integration, roots, ODE, interp, polynomials, allclose     |
 | `src/optimize.mt` | golden section, Nelder-Mead, GD/Adam, line search               |
 | `src/ml.mt`       | split, scaling, OLS/WLS/logistic, PCA, k-means, metrics, VIF    |
+| `src/nn.mt`       | initialisers, layers, losses, optimisers, data loader, model I/O |
 | `src/rand.mt`     | xorshift128 PRNG, distributions, shuffle/choice/permutation     |
 | `src/format.mt`   | float formatting & aligned tables                               |
 | `src/dataframe.mt`| Series & DataFrame, pivot/merge/rolling, CSV/JSON I/O           |
@@ -495,6 +496,65 @@ Every function returns `ok(map(...))`, and every random step takes a seed and
 restores the caller's RNG state — a split or a k-means run never disturbs
 your other draws.
 
+### Neural networks (`nn`)
+
+A small framework built on the arrays: layers with an explicit backward pass,
+losses that return their gradient, stateful optimisers, a batched loader, extra
+classification metrics and JSON checkpoints. There is no autograd — the
+training loop calls `forward`, `loss`, `backward`, `step` in order, which is the
+only design Spid3r supports today (operators do not dispatch to classes, LB-32).
+
+```spid3r
+import { Dense, Tanh, Sequential, Adam } from "landlord/nn";
+
+let net = new Sequential(list(
+    new Dense(2, 8, 11),        // in, out, seed
+    new Tanh(),
+    new Dense(8, 2, 12)
+));
+let params = net.params();       // list of map("name","value","grad")
+let opt    = new Adam(params, 0.05);
+
+let epoch = 0;
+while epoch < 1500 {
+    let logits = net.forward(X);
+    let l      = ll.loss_cross_entropy(y, logits);   // fused softmax+CE
+    let _g     = net.backward(l["grad"]);
+    opt.step(params);
+    epoch += 1;
+}
+```
+
+**Layers:** `Dense`, `Conv2D`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`,
+`Softmax`, `Dropout`, `BatchNorm`, `LayerNorm`, `Embedding`, `Flatten`,
+`Identity`, `Sequential`, plus single-head `Attention`.
+
+**Losses** (each returns `map("loss", scalar, "grad", dL/dPrediction)`):
+`loss_mse`, `loss_mae`, `loss_cross_entropy`, `loss_bce`, `loss_bce_logits`,
+`loss_hinge`, `loss_kl`.
+
+**Initialisers:** `init_xavier_uniform`, `init_xavier_normal`, `init_he_normal`,
+`init_he_uniform`, `init_orthogonal`, `init_normal`, `init_uniform`,
+`init_zeros`, `init_ones`.
+
+**Optimisers:** `SGD` (momentum/Nesterov/L2), `Adam` (AdamW via `decoupled`,
+AMSGrad), `RMSProp`, `Adagrad`, plus `clip_grad_norm` / `clip_grad_value` and
+the schedules `lr_constant`, `lr_step`, `lr_exponential`, `lr_cosine`,
+`lr_linear_warmup`.
+
+**Data & metrics:** `DataLoader` / `make_loader` (batching, deterministic
+per-epoch shuffling), `roc_auc`, `roc_curve`, `precision_recall_curve`,
+`average_precision`, `log_loss`, `top_k_accuracy`, `matthews_corrcoef`,
+`balanced_accuracy`.
+
+**Checkpoints:** `save_model` / `load_model` / `load_into` write JSON
+(`{"format":"landlord-nn","params":[...]}`). Binary formats remain blocked by
+LB-37.
+
+All layers are gradient-checked against finite differences in the self-test
+(Dense, BatchNorm, LayerNorm, Conv2D, Attention), and an end-to-end XOR run
+must converge below 0.05.
+
 ### Numerical methods (`numerics`)
 
 ```spid3r
@@ -638,6 +698,7 @@ What is deliberately not here, and what to use instead:
 | Shapiro-Wilk | the Royston algorithm is long and the alternatives agree | `jarque_bera`, `anderson_darling`, `ks_test_1samp` |
 | Lilliefors correction | needs its own null tables | `ks_test_1samp` gives an asymptotic p when the CDF is fitted — indicative, not exact |
 | survival, mixed models, GAMs, MCMC | separate modelling libraries | — |
+| autograd, GPU, mixed precision, sparse tensors | need runtime primitives (operator dispatch, views, vector kernels) | the `nn` module uses explicit backward passes; see LB-32 … LB-37 |
 
 Also worth knowing:
 
@@ -735,13 +796,14 @@ landlord/
 │   ├── numerics.mt      # FFT/integration/roots/ODE/poly
 │   ├── optimize.mt      # minimisers & line searches
 │   ├── ml.mt            # split/scale/OLS/WLS/logistic/PCA/kmeans
+│   ├── nn.mt            # layers/losses/optimisers/loader/checkpoints
 │   ├── rand.mt          # PRNG & distributions
 │   ├── format.mt        # rendering
 │   ├── dataframe.mt     # Series & DataFrame
 │   ├── mathf.mt         # scalar-math wrappers (shadowing-free)
 │   └── cli.mt           # landlord binary
 ├── examples/            # quickstart, linalg, stats, dataframe, advanced,
-│                        #   signal, optimize, datascience, statistics
+│                        #   signal, optimize, datascience, statistics, nn
 ├── tests/test_landlord.mt   # cross-engine differential suite
 └── tools/gen_facade.py  # regenerates src/lib.mt from the modules
 ```

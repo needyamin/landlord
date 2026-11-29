@@ -27,6 +27,8 @@ out/
 # the self-test writes these into the working directory
 selftest_tmp.csv
 selftest_tmp.json
+selftest_tmp_nn.json
+examples/nn_demo.json
 demo_team.csv
 bench_*.csv
 bench_*.json

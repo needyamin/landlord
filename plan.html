@@ -303,7 +303,7 @@
 <header class="bar">
   <div class="bar-inner">
     <div>
-      <p class="eyebrow">landlord 0.4.0 · 502 exports · gap closure</p>
+      <p class="eyebrow">landlord 0.4.0 · 569 exports · gap closure</p>
       <h1>What to build next</h1>
       <p class="sub">Tick what you want next, then <b>Copy list</b>.
         <span class="tally"><b id="done">0</b> of <b id="total">0</b> complete · <b id="picked">0</b> picked</span></p>
@@ -332,17 +332,17 @@ const SECTIONS = [
     note: "structural — decide before the rest",
     items: [
       { id:"F1", name:"Views, not copies", effort:"L", impact:3,
-        desc:"In NumPy <code>a[1:3][0] = 99</code> mutates the parent. Here every slice allocates, so in-place edits silently do nothing." },
+        desc:"In NumPy <code>a[1:3][0] = 99</code> mutates the parent. Here every slice allocates, so in-place edits silently do nothing. Filed as <b>LB-33</b>." },
       { id:"F2", name:"Datetime dtype", effort:"XL", impact:3, rec:true,
         desc:"No <code>Timestamp</code>, <code>date_range</code>, <code>resample</code> or timezones. The largest pandas gap, and the one that needs a design conversation." },
       { id:"F3", name:"Index alignment", effort:"L", impact:3,
         desc:"<code>df1 + df2</code> aligns on labels in pandas. Here arithmetic is strictly positional; the index is a label list that nothing reads." },
       { id:"F4", name:"Complex dtype", effort:"L", impact:2,
-        desc:"FFT results are <code>(n, 2)</code> real pairs. No complex arrays means no natural spectra, no complex eig." },
+        desc:"FFT results are <code>(n, 2)</code> real pairs. No complex arrays means no natural spectra, no complex eig. Filed as <b>LB-35</b>." },
       { id:"F5", name:"In-place operators", effort:"L", impact:2,
-        desc:"No <code>a += 1</code> and no <code>out=</code> target. Every operation allocates a fresh buffer, which doubles peak memory." },
+        desc:"No <code>a += 1</code> and no <code>out=</code> target — operators do not dispatch to classes at all. Filed as <b>LB-32</b>." },
       { id:"F6", name:"String dtype in arrays", effort:"M", impact:1,
-        desc:"Text lives only in DataFrame columns. <code>np.array(['a','b'])</code> has no counterpart." }
+        desc:"Text lives only in DataFrame columns; the array constructor rejects strings. Filed as <b>LB-36</b>." }
     ]
   },
   {
@@ -364,7 +364,7 @@ const SECTIONS = [
       { id:"A7", done:true, name:"Arbitrary-length FFT, rfft, fft2", effort:"M", impact:3,
         desc:"Shipped: <code>fft_any_len</code> (Bluestein chirp-z, verified bin-by-bin against the DFT for n=6), <code>rfft</code>, <code>fft2</code>, <code>fftshift</code>/<code>ifftshift</code>." },
       { id:"A8", name:".npy / .npz binary I/O", effort:"S", impact:3, rec:true, blocked:true,
-        desc:"Blocked: the format stores raw little-endian float64, and Spid3r has no float-to-bits primitive (no <code>bit_cast</code>, no <code>to_bits</code>). <code>write_bytes</code> exists, so an int-only binary is possible; floats are not. Needs a runtime primitive first." },
+        desc:"Blocked: the format stores raw little-endian float64, and Spid3r has no float-to-bits primitive. <code>write_bytes</code> exists, so an int-only binary is possible; floats are not. Filed as <b>LB-37</b>." },
       { id:"A9", done:true, name:"apply_along_axis", effort:"S", impact:2,
         desc:"Shipped: <code>apply_along_axis(a, fn, axis)</code> folds a closure over each slice; the result drops one dimension." },
       { id:"A10", done:true, name:"More random distributions", effort:"M", impact:2,
@@ -384,7 +384,7 @@ const SECTIONS = [
       { id:"D1", done:true, name:"read_csv options", effort:"M", impact:3, rec:true,
         desc:"Shipped: <code>read_csv_df(path, sep, header, dtype, na_values, skiprows, nrows)</code> on an in-language RFC-4180 parser (quoted fields, doubled quotes, CRLF, blank lines)." },
       { id:"D2", name:"Writer options and formats", effort:"M", impact:2, blocked:true, chip:"partial",
-        desc:"Half shipped: <code>to_csv(path, index)</code> now quotes RFC-4180 and round-trips exactly. Excel and Parquet need zip + binary primitives (same blocker as A8); SQL needs a driver." },
+        desc:"Half shipped: <code>to_csv(path, index)</code> now quotes RFC-4180 and round-trips exactly. Excel and Parquet need zip + binary primitives (same blocker as A8, filed as <b>LB-37</b>); SQL needs a driver." },
       { id:"D3", name:"loc / iloc and partial assignment", effort:"L", impact:3,
         desc:"<code>df.loc[mask, \"col\"] = v</code> is impossible. <code>set_col</code> replaces a whole column, so conditional updates need a rebuild." },
       { id:"D4", done:true, name:"melt, stack, unstack", effort:"M", impact:3, rec:true,
@@ -420,9 +420,39 @@ const SECTIONS = [
       { id:"P1", done:true, name:"Chunked map-reduce helper", effort:"M", impact:2,
         desc:"Shipped: <code>chunked_apply(a, size, fn)</code> and <code>chunked_fold(a, size, init, fn)</code> — peak memory is one chunk, not a full copy." },
       { id:"P2", name:"Vectorised kernels in the toolchain", effort:"XL", impact:2,
-        desc:"The only real fix for being ~100–1000× slower than NumPy. Needs work outside this package, in the Spid3r runtime." },
+        desc:"The only real fix for being ~400× slower than NumPy (0.7 µs/element). Needs work outside this package, in the Spid3r runtime. Filed as <b>LB-34</b>." },
       { id:"P3", done:true, name:"Publish a performance envelope", effort:"S", impact:2,
         desc:"Shipped: <code>landlord bench</code> now sweeps n = 1e3…1e6, and the README carries the envelope table (0.7 µs/element, linear)." }
+    ]
+  },
+  {
+    num: "05", title: "ML framework",
+    note: "src/nn.mt — the framework layer",
+    items: [
+      { id:"M1", done:true, name:"Dense + activation layers", effort:"M", impact:3,
+        desc:"Shipped: <code>Dense</code>, <code>ReLU</code>, <code>LeakyReLU</code>, <code>Sigmoid</code>, <code>Tanh</code>, <code>Softmax</code>, <code>Identity</code>, <code>Sequential</code> — each with <code>forward</code> / <code>backward</code> / <code>params</code>." },
+      { id:"M2", done:true, name:"Conv2D (im2col)", effort:"L", impact:3,
+        desc:"Shipped: <code>Conv2D</code> over (N, C, H, W) with stride/pad, im2col forward and col2im backward. Gradient-checked against finite differences." },
+      { id:"M3", done:true, name:"Normalisation & regularisation", effort:"M", impact:3,
+        desc:"Shipped: <code>BatchNorm</code>, <code>LayerNorm</code>, <code>Dropout</code> (inverted, train/infer switch), <code>Embedding</code>, <code>Flatten</code>. Norm gradients verified numerically." },
+      { id:"M4", done:true, name:"Losses with gradients", effort:"M", impact:3,
+        desc:"Shipped: <code>loss_mse</code>, <code>loss_mae</code>, <code>loss_cross_entropy</code> (fused softmax), <code>loss_bce</code>, <code>loss_bce_logits</code>, <code>loss_hinge</code>, <code>loss_kl</code> — each returns <code>map(\"loss\",\"grad\")</code>." },
+      { id:"M5", done:true, name:"Initialisers", effort:"S", impact:2,
+        desc:"Shipped: Xavier uniform/normal, He normal/uniform, orthogonal (QR), plus normal/uniform/zeros/ones." },
+      { id:"M6", done:true, name:"Optimisers, clipping & schedules", effort:"M", impact:3,
+        desc:"Shipped: <code>SGD</code> (momentum/Nesterov/L2), <code>Adam</code>/AdamW/AMSGrad, <code>RMSProp</code>, <code>Adagrad</code>; <code>clip_grad_norm</code>/<code>clip_grad_value</code>; constant/step/exponential/cosine/warmup schedules." },
+      { id:"M7", done:true, name:"Batched data loader", effort:"S", impact:2,
+        desc:"Shipped: <code>DataLoader</code> / <code>make_loader</code> — batching with deterministic per-epoch shuffling from a seed." },
+      { id:"M8", done:true, name:"Classification metrics", effort:"S", impact:2,
+        desc:"Shipped: <code>roc_auc</code>, <code>roc_curve</code>, <code>precision_recall_curve</code>, <code>average_precision</code>, <code>log_loss</code>, <code>top_k_accuracy</code>, <code>matthews_corrcoef</code>, <code>balanced_accuracy</code>." },
+      { id:"M9", done:true, name:"Checkpoints", effort:"S", impact:2,
+        desc:"Shipped: <code>save_model</code> / <code>load_model</code> / <code>load_into</code> — JSON round-trip of every parameter, with metadata. Binary formats stay blocked by LB-37." },
+      { id:"M10", done:true, name:"Attention", effort:"M", impact:2,
+        desc:"Shipped: single-head scaled dot-product <code>Attention</code> over a sequence, with a hand-derived backward pass verified against finite differences." },
+      { id:"M11", name:"Autograd", effort:"XL", impact:3, blocked:true,
+        desc:"Blocked by LB-32: operators do not dispatch to classes, so a graph cannot be recorded by overloading <code>*</code>. <code>nn</code> uses explicit backward passes instead." },
+      { id:"M12", name:"GPU & vectorised kernels", effort:"XL", impact:3, blocked:true,
+        desc:"Blocked by LB-34: no vector kernels or device backend in the runtime. Training stays CPU-only and ~400× slower than NumPy." }
     ]
   }
 ];
