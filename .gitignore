@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------------------
+# landlord — ignore rules
+#
+# The package ships source (.mt), the manifest, examples, tests and the
+# facade generator. Everything below is regenerated or machine-local.
+# ---------------------------------------------------------------------------
+
+# --- build output ----------------------------------------------------------
+target/
+build/
+dist/
+out/
+*.tar
+*.tar.gz
+*.zip
+*.exe
+*.dll
+*.lib
+*.o
+*.obj
+
+# compiled Spid3r bytecode / AOT artifacts
+*.matrixc
+*.spvm
+
+# --- test & benchmark artifacts -------------------------------------------
+# the self-test writes these into the working directory
+selftest_tmp.csv
+selftest_tmp.json
+demo_team.csv
+bench_*.csv
+bench_*.json
+*.tmp
+
+# --- Spid3r tooling state (per-session, not source) -----------------------
+.mimosa/
+.spid3r/
+
+# --- local assistant state (memory, session logs) -------------------------
+# remove this line if you want to version the project's memory notes
+.workbuddy-ai/
+
+# --- Python tooling (tools/gen_facade.py) ---------------------------------
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- editors & operating systems ------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
