@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate documents.html — the complete reference for landlord.
+"""Generate docs/documents.html — the complete reference for landlord.
 
 Everything in the API section is parsed straight from the .mt sources, so the
 page cannot drift from the code: every public function, class, method and
@@ -15,6 +15,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
+DOCS = os.path.join(ROOT, "docs")
 
 MODULES = [
     ("core", "NDArray, constructors, shape, indexing, rendering"),
@@ -282,7 +283,7 @@ def example_list():
             continue
         head = read(os.path.join(d, f)).split("\n")[:4]
         desc = " ".join(l.strip()[2:].strip() for l in head if l.strip().startswith("//") and not l.strip().startswith("// Run"))
-        out.append('<li><a href="examples/%s"><code>%s</code></a><span>%s</span></li>' % (f, f, html.escape(desc)))
+        out.append('<li><a href="../examples/%s"><code>%s</code></a><span>%s</span></li>' % (f, f, html.escape(desc)))
     return "".join(out)
 
 
@@ -577,7 +578,7 @@ SVD 40×40 ≈ 0.6 s · OLS 4000×4 ≈ 0.3 s · groupby 10K rows ≈ 40–100 m
 <tr><td>Tukey HSD</td><td>needs the studentized range distribution</td><td><code>pairwise_t_test(groups, "holm")</code> controls the family-wise error rate</td></tr>
 <tr><td>Shapiro-Wilk</td><td>the Royston algorithm is long and the alternatives agree</td><td><code>jarque_bera</code>, <code>anderson_darling</code>, <code>ks_test_1samp</code></td></tr>
 <tr><td>Lilliefors correction</td><td>needs its own null tables</td><td><code>ks_test_1samp</code> gives an asymptotic p when the CDF is fitted</td></tr>
-<tr><td>Array views, complex and string dtypes, operator overloading, binary formats</td><td>need Spid3r runtime primitives that do not exist yet</td><td>filed as LB-32 … LB-37 in <code>../language_bugs.html</code>; workarounds are documented on each card</td></tr>
+<tr><td>Array views, complex and string dtypes, operator overloading, binary formats</td><td>need Spid3r runtime primitives that do not exist yet</td><td>filed as LB-32 … LB-37 in <code>../../language_bugs.html</code>; workarounds are documented on each card</td></tr>
 <tr><td>survival, mixed models, GAMs, MCMC</td><td>separate modelling libraries</td><td>—</td></tr></table>
 <p>Exact p-values for rank tests are computed only for small untied samples (N ≤ 20 for Wilcoxon / Mann-Whitney,
 n ≤ 12 for Kendall); the result's <code>method</code> field always says <code>"exact"</code> or <code>"normal"</code>.
@@ -599,9 +600,11 @@ landlord %(version)s · MIT licence · NumPy, pandas, SciPy and statsmodels are 
                  "differential": n["differential"], "lines": "{:,}".format(n["lines"]), "mods": len(MODULES),
                  "fn": fn, "meth": meth, "cls": cls, "const": const, "entries": total_entries,
                  "nav": nav, "body": body, "table": table, "ex": ex, "n_ex": n_ex}
-    with io.open(os.path.join(ROOT, "documents.html"), "w", encoding="utf-8", newline="\n") as f:
+    if not os.path.isdir(DOCS):
+        os.makedirs(DOCS)
+    with io.open(os.path.join(DOCS, "documents.html"), "w", encoding="utf-8", newline="\n") as f:
         f.write(out)
-    print("wrote documents.html — %d modules, %d functions, %d methods, %d classes, %d consts, %d bytes"
+    print("wrote docs/documents.html — %d modules, %d functions, %d methods, %d classes, %d consts, %d bytes"
           % (len(MODULES), fn, meth, cls, const, len(out)))
 
 

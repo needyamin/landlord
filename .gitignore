@@ -3,9 +3,15 @@
 #
 # The package ships source (.mt), the manifest, examples, tests and the
 # facade generator. Everything below is regenerated or machine-local.
+#
+# Layout convention: committed content lives in docs/, examples/, src/,
+# tests/, tools/ and the five root files (README, LICENSE, spider.toml,
+# .gitignore, .gitattributes). Anything a run produces goes to build/ —
+# never to the repository root.
 # ---------------------------------------------------------------------------
 
-# --- build output ----------------------------------------------------------
+# --- build output / scratch space -----------------------------------------
+# build/tmp/ collects run artifacts (self-test CSV/JSON, demo exports)
 target/
 build/
 dist/
@@ -24,7 +30,8 @@ out/
 *.spvm
 
 # --- test & benchmark artifacts -------------------------------------------
-# the self-test writes these into the working directory
+# the self-test writes these into the working directory; move them to
+# build/tmp/ afterwards instead of leaving them at the root
 selftest_tmp.csv
 selftest_tmp.json
 selftest_tmp_nn.json
