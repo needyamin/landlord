@@ -131,16 +131,12 @@ public class NDArray {
 // ---------------------------------------------------------------------------
 
 /// True when x is an NDArray instance.
+///
+/// Spid3r 1.5.5 changed `type_of(instance)` to return the class name instead
+/// of the generic `"instance"`, which makes this check exact — and cheaper
+/// than the old duck-typing probe, which cost one exception per scalar.
 public fn is_array(x) -> bool {
-    if type_of(x) != "instance" {
-        return false;
-    }
-    try {
-        x.size();
-        return true;
-    } catch (_e) {
-        return false;
-    }
+    return type_of(x) == "NDArray";
 }
 
 /// Row-major strides for a shape.

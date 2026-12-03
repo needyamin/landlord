@@ -1364,7 +1364,7 @@ public class DataFrame {
     /// Add or replace a column with a list or Series.
     public fn set_col(self, name: string, values) {
         let vals = values;
-        if type_of(vals) == "instance" {
+        if type_of(vals) == "Series" {
             vals = vals.to_list();
         }
         if type_of(vals) != "list" {
