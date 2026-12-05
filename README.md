@@ -835,7 +835,9 @@ Also worth knowing:
 Against the 13-phase roadmap (profiled in `analysis/profile_summary.md`), 0.5.0
 closes 8 phases, leaves 2 partial and 3 blocked by the runtime. The per-phase
 table, the numpy cross-checks and every deliberate divergence live in
-[`docs/roadmap-status.md`](docs/roadmap-status.md).
+[`docs/roadmap-status.md`](docs/roadmap-status.md). What comes next — the
+runtime prerequisites, the API-width work and the cross-package integration
+plan — is [`docs/stack-roadmap.md`](docs/stack-roadmap.md).
 
 Still out of reach, and why:
 
