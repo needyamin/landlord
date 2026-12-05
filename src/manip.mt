@@ -1452,7 +1452,6 @@ public fn unique(a, axis = null) {
     let after = info[3];
     // an "element" is the sub-array at one axis coordinate: before * after
     // values, in row-major order over the remaining dimensions
-    let width = before * after;
     let seen = map();
     let slices = list();
     let k = 0;

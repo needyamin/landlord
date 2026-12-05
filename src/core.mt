@@ -16,7 +16,7 @@
 
 import "format" as fmt;
 
-public const LL_VERSION: string = "0.6.0";
+public const LL_VERSION: string = "0.6.1";
 public const PI: float = 3.14159265358979323846264338327950288;
 public const TAU: float = 6.28318530717958647692528676655900577;
 public const E: float = 2.71828182845904523536028747135266250;
@@ -1077,7 +1077,6 @@ fn render_block(data: list, shape: list, depth: int, offset: int, dtype: string,
     // rows of a 2-D block share column widths so cells align vertically
     if depth == nd - 2 {
         let widths = row_widths(data, shape, offset, dtype, precision);
-        let k2 = depth + 1;
         let stride2 = shape[depth + 1];
         let dim2 = shape[depth];
         let head2 = 0;

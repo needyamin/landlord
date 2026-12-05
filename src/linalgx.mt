@@ -222,6 +222,7 @@ public fn einsum_path(arrays: list) -> list {
 /// `optimize` is accepted for numpy compatibility; the engine walks the full
 /// index space and has no optimizer to apply.
 public fn einsum(spec: string, arrays: list, optimize = false) {
+    let _ = optimize;
     if len(arrays) == 0 {
         throw "einsum: no operands";
     }

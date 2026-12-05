@@ -17,7 +17,6 @@
 import "core" as core;
 import { NDArray } from "core";
 import "mathf" as mf;
-import "stats" as st;
 import "distributions" as dz;
 
 // ---------------------------------------------------------------------------

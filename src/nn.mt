@@ -1193,7 +1193,6 @@ public class Sequential {
             try {
                 l.set_training(on);
             } catch (_e) {
-                let noop = 0;
             }
             i += 1;
         }
@@ -1484,6 +1483,7 @@ public class Adagrad {
 
 /// Constant learning rate.
 public fn lr_constant(step: int, base: float) -> float {
+    let _ = step;
     return base;
 }
 

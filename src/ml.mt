@@ -466,7 +466,6 @@ public fn pca(X, k = null) {
         throw "pca: X must be 2-D";
     }
     let n = X.shape[0];
-    let p = X.shape[1];
     if n < 2 {
         return err("pca: need at least two observations");
     }

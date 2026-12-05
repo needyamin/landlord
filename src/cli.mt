@@ -12,11 +12,10 @@ import "rand" as rnd;
 import "stats" as stats;
 import "numerics" as num;
 import "core" as core;
-import "ops" as ops;
 import "manip" as manip;
 import "format" as fmt;
 import "nn" as nn;
-import { Dense, ReLU, Sigmoid, Tanh, Softmax, Dropout, BatchNorm, LayerNorm, Embedding, Flatten, Sequential, Conv2D, Attention, DataLoader, SGD, Adam } from "nn";
+import { Dense, ReLU, Sigmoid, Tanh, Softmax, BatchNorm, LayerNorm, Embedding, Sequential, Conv2D, Attention, DataLoader, SGD, Adam } from "nn";
 
 // ---------------------------------------------------------------------------
 // assertion plumbing
@@ -452,7 +451,7 @@ fn test_numerics() {
     check_close("simpson sin", ll.simpson(ll.sin(ll.linspace(0.0, ll.PI, 101, true)), ll.linspace(0.0, ll.PI, 101, true)), 2.0);
     check_close("bisect", num.bisect(fn(v) { return v * v - 4.0; }, 0.0, 5.0), 2.0);
     check_close("newton", num.newton(fn(v) { return v * v - 2.0; }, 1.0), 1.4142135623730951);
-    check_close("rk4 exp", num.rk4(fn(t, y) { return y; }, 0.0, 1.0, 1.0, 200).unwrap()["y"].data[200], 2.718281828459045);
+    check_close("rk4 exp", num.rk4(fn(_t, y) { return y; }, 0.0, 1.0, 1.0, 200).unwrap()["y"].data[200], 2.718281828459045);
     check_close("interp mid", ll.get1(ll.interp(ll.array(list(1.5), null), ll.array(list(0.0, 1.0, 2.0), null), ll.array(list(0.0, 10.0, 20.0), null)), 0), 15.0);
     check_eq("interp clamp", ll.get1(ll.interp(ll.array(list(-5.0), null), ll.array(list(0.0, 1.0), null), ll.array(list(7.0, 9.0), null)), 0), "7.0");
     let coeffs = ll.array(list(1.0, -3.0, 2.0), null);
@@ -607,7 +606,8 @@ fn test_dataframe() {
     check_eq("reindex", string(ia.reindex(list("r2", "r1", "r9")).row_values()), "[[2.0], [1.0], [null]]");
     // string accessor
     let stx = ll.series("name", list(" Ann ", "bob", null));
-    check_eq("text contains", string(stx.text().contains("bo").to_list()), "[false, true, false]");
+    let has_bo: any = stx.text().contains("bo");
+    check_eq("text contains", string(has_bo.to_list()), "[false, true, false]");
     check_eq("text upper", string(stx.text().upper().to_list()), "[ ANN , BOB, null]");
     check_eq("text trim", string(stx.text().trim().to_list()), "[Ann, bob, null]");
     check_eq("text length", string(stx.text().length().to_list()), "[5, 3, null]");
@@ -1481,7 +1481,7 @@ fn cmd_bench() {
     let n = 1000000;
     let a = ll.arange(0.0, float(n), 1.0);
     let t0 = now_ms();
-    let s = ll.add(a, 1.0);
+    let _s = ll.add(a, 1.0);
     let t1 = now_ms();
     println("add 1M floats:            " + fmt.pad_l(string(t1 - t0), 6) + " ms");
     t0 = now_ms();
@@ -1504,7 +1504,7 @@ fn cmd_bench() {
     println("sort 100K floats:         " + fmt.pad_l(string(t1 - t0), 6) + " ms  (first=" + string(ll.get1(sorted, 0)) + ")");
     t0 = now_ms();
     let fft_in = ll.arange(0.0, 65536.0, 1.0);
-    let spec = num.fft(fft_in);
+    let _spec = num.fft(fft_in);
     t1 = now_ms();
     println("FFT 64K points:           " + fmt.pad_l(string(t1 - t0), 6) + " ms");
     t0 = now_ms();
@@ -1577,7 +1577,7 @@ fn cmd_bench() {
         t1 = now_ms();
         let ta = t1 - t0;
         t0 = now_ms();
-        let m2 = ll.mean(out2, null);
+        let _m2 = ll.mean(out2, null);
         t1 = now_ms();
         println("  n=" + fmt.pad_l(string(n2), 8) + "  add " + fmt.pad_l(string(ta), 5) + " ms   mean " + fmt.pad_l(string(t1 - t0), 5) + " ms");
         si += 1;
@@ -1774,7 +1774,6 @@ fn test_numpy_surface() {
     try {
         dir_create("build/tmp");
     } catch (_e) {
-        let ignored = 0;
     }
     let sample = ll.array(list(list(1.5, -2.25, 3.0), list(-4.0, 5.125, 6.0)), null);
     ll.save("build/tmp/selftest_npy.npy", sample);

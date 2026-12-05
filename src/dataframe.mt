@@ -3002,8 +3002,6 @@ public class DataFrame {
         if not self.cols.has(col_name) {
             throw "transform: no column named " + col_name;
         }
-        let sums = map();
-        let counts = map();
         let values = map();
         let i = 0;
         while i < self.row_count() {
