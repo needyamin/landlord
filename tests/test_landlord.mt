@@ -86,6 +86,30 @@ fn main() {
     chk("map_fn", ll.map_fn(x, fn(v) { return v * 10.0; }).str(), "[10.0, 20.0, 30.0]");
     chk("any/all", string(ll.any(ll.greater(x, 2.0))) + string(ll.all(ll.greater(x, 0.0))), "truetrue");
     chk("3d bcast", ll.shape_str(ll.add(ll.zeros(list(2, 1, 3)), ll.zeros(list(1, 2, 1))).shape), "(2, 2, 3)");
+    // round: numpy's banker's rounding (round half to even), both signs.
+    let rnd0 = ll.round(ll.array(list(-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5), null), 0);
+    close("round tie -3.5", ll.get1(rnd0, 0), -4.0);
+    close("round tie -2.5", ll.get1(rnd0, 1), -2.0);
+    close("round tie -1.5", ll.get1(rnd0, 2), -2.0);
+    close("round tie -0.5", ll.get1(rnd0, 3), 0.0);
+    close("round tie 0.5", ll.get1(rnd0, 4), 0.0);
+    close("round tie 1.5", ll.get1(rnd0, 5), 2.0);
+    close("round tie 2.5", ll.get1(rnd0, 6), 2.0);
+    close("round tie 3.5", ll.get1(rnd0, 7), 4.0);
+    let rnd2 = ll.round(ll.array(list(0.125, 0.375, -0.125, 2.675, 1.005, 4.285), null), 2);
+    close("round dec2 0.125", ll.get1(rnd2, 0), 0.12);
+    close("round dec2 0.375", ll.get1(rnd2, 1), 0.38);
+    close("round dec2 -0.125", ll.get1(rnd2, 2), -0.12);
+    close("round dec2 2.675", ll.get1(rnd2, 3), 2.68);
+    close("round dec2 1.005", ll.get1(rnd2, 4), 1.0);
+    close("round dec2 4.285", ll.get1(rnd2, 5), 4.28);
+    let rndn = ll.round(ll.array(list(15.0, 25.0, 35.0, -15.0, -25.0, -35.0), null), -1);
+    close("round negdec 15", ll.get1(rndn, 0), 20.0);
+    close("round negdec 25", ll.get1(rndn, 1), 20.0);
+    close("round negdec 35", ll.get1(rndn, 2), 40.0);
+    close("round negdec -15", ll.get1(rndn, 3), -20.0);
+    close("round negdec -25", ll.get1(rndn, 4), -20.0);
+    close("round negdec -35", ll.get1(rndn, 5), -40.0);
 
     // ---- manip ----
     let m6 = ll.arange(0, 6, 1).reshape(list(2, 3));
@@ -149,6 +173,42 @@ fn main() {
     close("solve1", ll.get1(ll.solve(mm, ll.array(list(1.0, 2.0), null)), 1), 0.6);
     close("trace", ll.trace(mm), 7.0);
     close("norm2", ll.norm(ll.array(list(3.0, 4.0), null), null), 5.0);
+    // L1.6: numpy ord values and axis reduction.
+    let nv = ll.array(list(3.0, -4.0, 0.0, 2.0), null);
+    close("norm v0", ll.norm(nv, 0), 3.0);
+    close("norm v1", ll.norm(nv, 1), 9.0);
+    close("norm v_neg1", ll.norm(nv, -1), 0.0);
+    close("norm v_neg2", ll.norm(nv, -2), 0.0);
+    close("norm v_inf", ll.norm(nv, "inf"), 4.0);
+    close("norm v_neginf", ll.norm(nv, "-inf"), 0.0);
+    close("norm v_neg1_nonzero", ll.norm(ll.array(list(1.0, 2.0, 4.0), null), -1), 0.5714285714285714);
+    close("norm spectral", ll.norm(mm, 2), 5.116672736016927);
+    close("norm smallest", ll.norm(mm, -2), 1.9543950758485482);
+    close("norm nuclear", ll.norm(mm, "nuc"), 7.0710678118654755);
+    let na = ll.array(list(list(1.0, 2.0, 3.0), list(-4.0, 5.0, -6.0), list(7.0, -8.0, 9.0)), null);
+    close("norm fro", ll.norm(na, null), 16.881943016134134);
+    close("norm m1", ll.norm(na, 1), 18.0);
+    close("norm m_neg1", ll.norm(na, -1), 12.0);
+    close("norm m_inf", ll.norm(na, "inf"), 24.0);
+    close("norm m_neginf", ll.norm(na, "-inf"), 6.0);
+    chk("norm axis shape", ll.shape_str(ll.norm(na, 2, 0).shape), "(3,)");
+    close("norm axis0", ll.get1(ll.norm(na, 2, 0), 0), 8.12403840463596);
+    close("norm axis1", ll.get1(ll.norm(na, 2, 1), 2), 13.92838827718412);
+    close("norm axis0_inf", ll.get1(ll.norm(na, "inf", 0), 2), 9.0);
+    close("norm axis1_neg1", ll.get1(ll.norm(na, -1, 1), 0), 0.5454545454545455);
+    // L1.4: tensordot with explicit axis pairs (numpy expectations).
+    let td_a = ll.arange(0.0, 12.0, 1.0).reshape(list(2, 2, 3));
+    let td_b = ll.arange(0.0, 18.0, 1.0).reshape(list(3, 2, 3));
+    let td = ll.tensordot(td_a, td_b, list(list(0, 2), list(1, 0)));
+    chk("tensordot axes shape", ll.shape_str(td.shape), "(2, 3)");
+    close("tensordot axes 00", ll.get2(td, 0, 0), 231.0);
+    close("tensordot axes 02", ll.get2(td, 0, 2), 279.0);
+    close("tensordot axes 11", ll.get2(td, 1, 1), 408.0);
+    let td1 = ll.tensordot(td_a, td_b, list(list(2), list(0)));
+    chk("tensordot axes1 shape", ll.shape_str(td1.shape), "(2, 2, 2, 3)");
+    close("tensordot axes1 first", ll.get1(ll.ravel(td1), 0), 30.0);
+    close("tensordot axes1 last", ll.get1(ll.ravel(td1), 23), 342.0);
+    close("tensordot int nd", ll.get1(ll.ravel(ll.tensordot(td_a, td_b, 1)), 0), 30.0);
     close("dot", ll.dot(ll.array(list(1.0, 2.0), null), ll.array(list(3.0, 4.0), null)), 11.0);
     // L1.1: dot dispatches on ndim, delegating the matrix cases to matmul.
     let ldot_v = ll.array(list(1.0, 2.0), null);
@@ -524,6 +584,24 @@ fn main() {
     let bm2 = ll.ones(list(2, 2, 2));
     chk("batched matmul", ll.shape_str(ll.matmul(bm2, bm2).shape), "(2, 2, 2)");
     chk("einsum", string(ll.einsum("ij->ji", list(ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null))).to_list()), "[[1.0, 3.0], [2.0, 4.0]]");
+    // L1.5: n operands, ellipsis, implicit output and the optimize= flag.
+    let es_p = ll.arange(0.0, 4.0, 1.0).reshape(list(2, 2));
+    let es3 = ll.einsum("ij,jk,kl->il", list(es_p, es_p, ll.eye(2, null)));
+    chk("einsum 3ops shape", ll.shape_str(es3.shape), "(2, 2)");
+    close("einsum 3ops 00", ll.get2(es3, 0, 0), 2.0);
+    close("einsum 3ops 11", ll.get2(es3, 1, 1), 11.0);
+    let es_a = ll.arange(0.0, 12.0, 1.0).reshape(list(2, 2, 3));
+    let es_b = ll.arange(0.0, 9.0, 1.0).reshape(list(3, 3));
+    let es_e = ll.einsum("i...j,jk->i...k", list(es_a, es_b), true);
+    chk("einsum ellipsis shape", ll.shape_str(es_e.shape), "(2, 2, 3)");
+    close("einsum ellipsis 000", ll.get1(ll.ravel(es_e), 0), 15.0);
+    close("einsum ellipsis last", ll.get1(ll.ravel(es_e), 11), 156.0);
+    let es_i = ll.einsum("ij...", list(es_a));
+    chk("einsum implicit shape", ll.shape_str(es_i.shape), "(3, 2, 2)");
+    close("einsum implicit first", ll.get1(ll.ravel(es_i), 0), 0.0);
+    close("einsum implicit fourth", ll.get1(ll.ravel(es_i), 3), 9.0);
+    let es_v = ll.array(list(1.0, 2.0, 3.0), null);
+    close("einsum optimize ignored", ll.einsum("i,i->", list(es_v, es_v), true), 14.0);
     let fx2 = ll.array(list(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), null);
     close("fft any len", ll.get2(ll.fft_any_len(fx2), 0, 0), 21.0);
     close("fft bin1", ll.get2(ll.fft_any_len(fx2), 1, 1), 5.196152422706632);

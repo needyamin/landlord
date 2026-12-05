@@ -31,7 +31,7 @@ ALIASES = {
 OWNERS = {
     "min": "stats", "max": "stats",
     "nanpercentile": "stats",
-    "einsum": "linalg",
+    "einsum": "linalgx",
     "fft": "numerics",
     "choose": "distributions",
     "select": "ops",

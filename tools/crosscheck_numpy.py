@@ -201,6 +201,23 @@ def build_registry() -> Registry:
         reg.add(f"elem.{label}", f"{fn}({arr_expr(src)})", npfn(src))
 
     reg.add("elem.round", f"ll.round({a}, 2)", np.round(A, 2))
+    # Banker's rounding: half-to-even for both signs, odd/even decimal counts,
+    # and binary-representation edge cases (2.675, 1.005, ...).
+    TIE0 = np.array([-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5])
+    reg.add("elem.round_ties0", f"ll.round({arr_expr(TIE0)}, 0)",
+            np.round(TIE0, 0), rtol=0, atol=0)
+    TIE1 = np.array([0.05, 0.15, 0.25, 0.35, -0.05, -0.15, 1.25, -2.35])
+    reg.add("elem.round_ties1", f"ll.round({arr_expr(TIE1)}, 1)",
+            np.round(TIE1, 1), rtol=1e-15, atol=0)
+    TIE2 = np.array([0.125, 0.375, -0.125, 2.675, 1.005, 4.285])
+    reg.add("elem.round_ties2", f"ll.round({arr_expr(TIE2)}, 2)",
+            np.round(TIE2, 2), rtol=1e-15, atol=0)
+    TIE3 = np.array([0.0625, 0.1875, -0.0625, -0.3125])
+    reg.add("elem.round_ties3", f"ll.round({arr_expr(TIE3)}, 3)",
+            np.round(TIE3, 3), rtol=1e-15, atol=0)
+    TIEN = np.array([15.0, 25.0, 35.0, -15.0, -25.0, -35.0])
+    reg.add("elem.round_ties_negdec", f"ll.round({arr_expr(TIEN)}, -1)",
+            np.round(TIEN, -1), rtol=0, atol=0)
     reg.add("elem.clip", f"ll.clip({a}, -1.0, 1.0)", np.clip(A, -1.0, 1.0))
 
     # --- reductions --------------------------------------------------------
@@ -292,9 +309,43 @@ def build_registry() -> Registry:
     reg.add("la.vdot_2d", f"ll.vdot({m}, {s})", np.vdot(M, S), kind="scalar")
     reg.add("la.outer", f"ll.outer({a}, {b})", np.outer(A, B))
     reg.add("la.tensordot", f"ll.tensordot({m}, {s}, 1)", np.tensordot(M, S, axes=1))
+    # L1.4: explicit axis pairs, possibly of different rank than the inputs.
+    T3 = rng.uniform(-2.0, 2.0, (2, 3, 4))
+    T4 = rng.uniform(-2.0, 2.0, (4, 2, 5))
+    t3, t4 = arr_expr(T3), arr_expr(T4)
+    reg.add("la.tensordot_axes_pair", f"ll.tensordot({t3}, {t4}, list(list(0, 2), list(1, 0)))",
+            np.tensordot(T3, T4, axes=([0, 2], [1, 0])))
+    reg.add("la.tensordot_axes_single", f"ll.tensordot({t3}, {t4}, list(list(2), list(0)))",
+            np.tensordot(T3, T4, axes=([2], [0])))
+    reg.add("la.tensordot_axes_negative", f"ll.tensordot({t3}, {t4}, list(list(-1), list(0)))",
+            np.tensordot(T3, T4, axes=([-1], [0])))
+    reg.add("la.tensordot_axes_diff_rank", f"ll.tensordot({t3}, {n}, list(list(1, 2), list(0, 1)))",
+            np.tensordot(T3, N, axes=([1, 2], [0, 1])))
+    reg.add("la.tensordot_int_nd", f"ll.tensordot({t3}, {t4}, 1)",
+            np.tensordot(T3, T4, axes=1))
     reg.add("la.einsum", f'll.einsum("ij,jk->ik", list({m}, {s}))', np.einsum("ij,jk->ik", M, S))
     reg.add("la.einsum_diag", f'll.einsum("ii->i", list({arr_expr(M @ M.T)}))',
             np.einsum("ii->i", M @ M.T))
+    # L1.5: n operands, ellipsis broadcasting and the accepted optimize= flag.
+    E3 = rng.uniform(-2.0, 2.0, (2, 3, 4))
+    E2 = rng.uniform(-2.0, 2.0, (4, 5))
+    E3B = rng.uniform(-2.0, 2.0, (1, 3, 4))
+    E3C = rng.uniform(-2.0, 2.0, (2, 1, 4))
+    e3, e2, e3b, e3c = (arr_expr(x) for x in (E3, E2, E3B, E3C))
+    reg.add("la.einsum_ellipsis", f'll.einsum("...ij,jk->...ik", list({e3}, {e2}))',
+            np.einsum("...ij,jk->...ik", E3, E2))
+    reg.add("la.einsum_ellipsis_mid", f'll.einsum("i...j,jk->i...k", list({e3}, {e2}))',
+            np.einsum("i...j,jk->i...k", E3, E2))
+    reg.add("la.einsum_ellipsis_nops", f'll.einsum("i...,j...,k...->ijk...", list({e3}, {e3b}, {e3c}))',
+            np.einsum("i...,j...,k...->ijk...", E3, E3B, E3C))
+    reg.add("la.einsum_ellipsis_contract", f'll.einsum("...i,i->...", list({e3}, {v4}))',
+            np.einsum("...i,i->...", E3, V4))
+    reg.add("la.einsum_ellipsis_implicit", f'll.einsum("ij...", list({e3}))',
+            np.einsum("ij...", E3))
+    reg.add("la.einsum_3ops", f'll.einsum("ij,jk,kl->il", list({m}, {s}, {arr_expr(np.eye(3))}))',
+            np.einsum("ij,jk,kl->il", M, S, np.eye(3)))
+    reg.add("la.einsum_optimize", f'll.einsum("ij,jk->ik", list({m}, {s}), true)',
+            np.einsum("ij,jk->ik", M, S, optimize=True))
 
     sq = M @ M.T + np.eye(3) * 3.0
     reg.add("la.det", f"ll.det({arr_expr(sq)})", np.linalg.det(sq), kind="scalar", rtol=1e-9)
@@ -302,6 +353,36 @@ def build_registry() -> Registry:
     reg.add("la.solve", f"ll.solve({arr_expr(sq)}, {arr_expr(sq[:, 0])})",
             np.linalg.solve(sq, sq[:, 0]), rtol=1e-8)
     reg.add("la.norm", f"ll.norm({arr_expr(sq)}, null)", np.linalg.norm(sq), kind="scalar")
+    # L1.6: ord range and axis reduction (SVD-derived orders get a looser tol).
+    sqe = arr_expr(sq)
+    reg.add("la.norm_v0", f"ll.norm({a}, 0)", np.linalg.norm(A, ord=0), kind="scalar", rtol=0, atol=0)
+    reg.add("la.norm_v_neg1", f"ll.norm({a}, -1)", np.linalg.norm(A, ord=-1), kind="scalar")
+    reg.add("la.norm_v_neg2", f"ll.norm({a}, -2)", np.linalg.norm(A, ord=-2), kind="scalar")
+    reg.add("la.norm_v_inf", f"ll.norm({a}, inf())", np.linalg.norm(A, ord=np.inf), kind="scalar")
+    reg.add("la.norm_v_neginf", f"ll.norm({a}, -inf())", np.linalg.norm(A, ord=-np.inf), kind="scalar")
+    for label, ord_expr, npord in [("1", "1", 1), ("n1", "-1", -1),
+                                   ("inf", '"inf"', np.inf),
+                                   ("ninf", '"-inf"', -np.inf)]:
+        reg.add(f"la.norm_m_{label}", f"ll.norm({sqe}, {ord_expr})",
+                np.linalg.norm(sq, ord=npord), kind="scalar")
+    reg.add("la.norm_m_fro", f"ll.norm({sqe}, \"fro\")",
+            np.linalg.norm(sq, ord="fro"), kind="scalar")
+    reg.add("la.norm_m_nuc", f"ll.norm({sqe}, \"nuc\")",
+            np.linalg.norm(sq, ord="nuc"), kind="scalar", rtol=1e-8)
+    reg.add("la.norm_m_2", f"ll.norm({sqe}, 2)",
+            np.linalg.norm(sq, ord=2), kind="scalar", rtol=1e-8)
+    reg.add("la.norm_m_n2", f"ll.norm({sqe}, -2)",
+            np.linalg.norm(sq, ord=-2), kind="scalar", rtol=1e-8)
+    reg.add("la.norm_axis0", f"ll.norm({m}, 2, 0)", np.linalg.norm(M, ord=2, axis=0))
+    reg.add("la.norm_axis1", f"ll.norm({m}, 2, 1)", np.linalg.norm(M, ord=2, axis=1))
+    reg.add("la.norm_axis0_inf", f"ll.norm({m}, \"inf\", 0)",
+            np.linalg.norm(M, ord=np.inf, axis=0))
+    reg.add("la.norm_axis1_n1", f"ll.norm({m}, -1, 1)",
+            np.linalg.norm(M, ord=-1, axis=1))
+    reg.add("la.norm_axis0_zero", f"ll.norm({m}, 0, 0)",
+            np.linalg.norm(M, ord=0, axis=0), rtol=0, atol=0)
+    reg.add("la.norm_axis0_default", f"ll.norm({m}, null, 0)",
+            np.linalg.norm(M, axis=0))
     reg.add("la.trace", f"ll.trace({arr_expr(sq)})", np.trace(sq), kind="scalar")
     reg.add("la.matrix_rank", f"ll.matrix_rank({arr_expr(sq)})",
             np.linalg.matrix_rank(sq), kind="scalar")

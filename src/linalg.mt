@@ -378,136 +378,259 @@ public fn trace(a) -> float {
 // norms
 // ---------------------------------------------------------------------------
 
-/// Vector/matrix norm.
-///
-///   ord = 2   (default)  Euclidean: sqrt(sum(x^2)) / Frobenius for matrices
-///   ord = 1               sum(|x|)        / max column sum for matrices
-///   ord = -1              min column sum for matrices
-///   ord = "inf"           max(|x|)        / max row sum for matrices
-///   ord = "-inf"          min(|x|)        / min row sum for matrices
-public fn norm(a, ord) {
-    core.check_array_pub("norm", a);
-    let o = ord;
+/// Normalise a numpy-style ord argument to a stable string token.
+fn norm_kind(o) -> string {
     if o == null {
-        o = 2;
+        return "2";
     }
-    if len(a.shape) == 1 {
-        let acc2 = 0.0;
-        let acc1 = 0.0;
-        let big = 0.0;
-        let small = inf();
-        let i = 0;
-        while i < a.shape[0] {
-            let v = mf.m_abs(core.to_float_safe(a.data[i]));
-            acc2 += v * v;
-            acc1 += v;
-            if v > big {
-                big = v;
+    if o == 0 or o == 0.0 {
+        return "0";
+    }
+    if o == 1 or o == 1.0 {
+        return "1";
+    }
+    if o == -1 or o == -1.0 {
+        return "-1";
+    }
+    if o == 2 or o == 2.0 {
+        return "2";
+    }
+    if o == -2 or o == -2.0 {
+        return "-2";
+    }
+    if type_of(o) == "float" {
+        if o == inf() {
+            return "inf";
+        }
+        if o == -inf() {
+            return "-inf";
+        }
+    }
+    return string(o);
+}
+
+/// Norm of `n` elements starting at `off` with stride `step` (row/column norms).
+fn vector_norm_strided(data, off: int, step: int, n: int, kind: string) -> float {
+    let i = 0;
+    if kind == "0" {
+        let c = 0.0;
+        while i < n {
+            if core.to_float_safe(data[off + i * step]) != 0.0 {
+                c += 1.0;
             }
+            i += 1;
+        }
+        return c;
+    }
+    if kind == "1" {
+        let acc = 0.0;
+        while i < n {
+            acc += mf.m_abs(core.to_float_safe(data[off + i * step]));
+            i += 1;
+        }
+        return acc;
+    }
+    if kind == "-1" {
+        // numpy: (sum |x|^-1)^-1, not min(|x|); a zero entry gives 0
+        let acc = 0.0;
+        while i < n {
+            let v = mf.m_abs(core.to_float_safe(data[off + i * step]));
+            if v == 0.0 {
+                return 0.0;
+            }
+            acc += 1.0 / v;
+            i += 1;
+        }
+        return 1.0 / acc;
+    }
+    if kind == "-inf" {
+        let small = inf();
+        while i < n {
+            let v = mf.m_abs(core.to_float_safe(data[off + i * step]));
             if v < small {
                 small = v;
             }
             i += 1;
         }
-        if o == 1 {
-            return acc1;
+        if small == inf() {
+            return 0.0;
         }
-        if o == -1 {
-            return small;
+        return small;
+    }
+    if kind == "inf" {
+        let big = 0.0;
+        while i < n {
+            let v = mf.m_abs(core.to_float_safe(data[off + i * step]));
+            if v > big {
+                big = v;
+            }
+            i += 1;
         }
-        if o == "inf" {
-            return big;
+        return big;
+    }
+    if kind == "2" {
+        let acc = 0.0;
+        while i < n {
+            let v = mf.m_abs(core.to_float_safe(data[off + i * step]));
+            acc += v * v;
+            i += 1;
         }
-        if o == "-inf" {
-            return small;
+        return mf.m_sqrt(acc);
+    }
+    if kind == "-2" {
+        let acc = 0.0;
+        while i < n {
+            let v = mf.m_abs(core.to_float_safe(data[off + i * step]));
+            if v == 0.0 {
+                return 0.0;
+            }
+            acc += 1.0 / (v * v);
+            i += 1;
         }
-        return mf.m_sqrt(acc2);
+        return 1.0 / mf.m_sqrt(acc);
+    }
+    throw "norm: unsupported ord for vectors (" + kind + ")";
+}
+
+/// Matrix norm; `kind` is already normalised by norm_kind.
+fn matrix_norm(a, kind: string) -> float {
+    let rows = a.shape[0];
+    let cols = a.shape[1];
+    if kind == "2" or kind == "-2" or kind == "nuc" {
+        let s = svd(a).unwrap()["s"];
+        if kind == "2" {
+            return core.to_float_safe(s.data[0]);
+        }
+        if kind == "-2" {
+            return core.to_float_safe(s.data[len(s.data) - 1]);
+        }
+        let acc = 0.0;
+        let i = 0;
+        while i < len(s.data) {
+            acc += core.to_float_safe(s.data[i]);
+            i += 1;
+        }
+        return acc;
+    }
+    if kind == "0" {
+        throw "norm: invalid order for matrices";
+    }
+    if kind == "1" or kind == "-1" {
+        let best = 0.0;
+        if kind == "-1" {
+            best = inf();
+        }
+        let j = 0;
+        while j < cols {
+            let s = 0.0;
+            let i = 0;
+            while i < rows {
+                s += mf.m_abs(core.to_float_safe(mget(a, i, j)));
+                i += 1;
+            }
+            if kind == "1" {
+                if s > best {
+                    best = s;
+                }
+            } else if s < best {
+                best = s;
+            }
+            j += 1;
+        }
+        return best;
+    }
+    if kind == "inf" or kind == "-inf" {
+        let best = 0.0;
+        if kind == "-inf" {
+            best = inf();
+        }
+        let i = 0;
+        while i < rows {
+            let s = 0.0;
+            let j = 0;
+            while j < cols {
+                s += mf.m_abs(core.to_float_safe(mget(a, i, j)));
+                j += 1;
+            }
+            if kind == "inf" {
+                if s > best {
+                    best = s;
+                }
+            } else if s < best {
+                best = s;
+            }
+            i += 1;
+        }
+        return best;
+    }
+    if kind == "fro" {
+        let acc = 0.0;
+        let i = 0;
+        while i < rows * cols {
+            let v = core.to_float_safe(a.data[i]);
+            acc += v * v;
+            i += 1;
+        }
+        return mf.m_sqrt(acc);
+    }
+    throw "norm: unsupported ord for matrices (" + kind + ")";
+}
+
+/// Vector/matrix norm, optionally along one axis of a 2-D array.
+///
+///   ord = null / "fro"  Euclidean for vectors, Frobenius for matrices
+///   ord = 0              number of non-zero entries (vectors only)
+///   ord = 1 / -1         sum(|x|) / min(|x|); max / min column sum for matrices
+///   ord = 2 / -2         Euclidean / reciprocal sqrt; spectral / smallest
+///                        singular value for matrices
+///   ord = "inf"/"-inf"   max / min(|x|); max / min row sum for matrices
+///   ord = "nuc"          sum of singular values (matrices only)
+public fn norm(a, ord, axis = null) {
+    core.check_array_pub("norm", a);
+    let kind = norm_kind(ord);
+    if ord == null {
+        kind = "2";
+    }
+    if axis != null {
+        let ax = axis;
+        if ax < 0 {
+            ax += len(a.shape);
+        }
+        if len(a.shape) == 1 {
+            if ax != 0 {
+                throw "norm: axis out of range";
+            }
+            return vector_norm_strided(a.data, 0, 1, a.shape[0], kind);
+        }
+        if len(a.shape) == 2 {
+            let out = list();
+            let i = 0;
+            if ax == 0 {
+                while i < a.shape[1] {
+                    out.push(vector_norm_strided(a.data, i, a.shape[1], a.shape[0], kind));
+                    i += 1;
+                }
+                return new NDArray(list(a.shape[1]), out, "float");
+            }
+            if ax == 1 {
+                while i < a.shape[0] {
+                    out.push(vector_norm_strided(a.data, i * a.shape[1], 1, a.shape[1], kind));
+                    i += 1;
+                }
+                return new NDArray(list(a.shape[0]), out, "float");
+            }
+            throw "norm: axis out of range";
+        }
+        throw "norm: axis requires a 1-D or 2-D array";
+    }
+    if len(a.shape) == 1 {
+        return vector_norm_strided(a.data, 0, 1, a.shape[0], kind);
     }
     if len(a.shape) == 2 {
-        let rows = a.shape[0];
-        let cols = a.shape[1];
-        if o == 2 {
-            let acc = 0.0;
-            let i = 0;
-            while i < rows * cols {
-                let v = core.to_float_safe(a.data[i]);
-                acc += v * v;
-                i += 1;
-            }
-            return mf.m_sqrt(acc);
+        if ord == null {
+            kind = "fro";
         }
-        if o == 1 {
-            let best = 0.0;
-            let j = 0;
-            while j < cols {
-                let s = 0.0;
-                let i = 0;
-                while i < rows {
-                    s += mf.m_abs(core.to_float_safe(mget(a, i, j)));
-                    i += 1;
-                }
-                if s > best {
-                    best = s;
-                }
-                j += 1;
-            }
-            return best;
-        }
-        if o == -1 {
-            let best = inf();
-            let j = 0;
-            while j < cols {
-                let s = 0.0;
-                let i = 0;
-                while i < rows {
-                    s += mf.m_abs(core.to_float_safe(mget(a, i, j)));
-                    i += 1;
-                }
-                if s < best {
-                    best = s;
-                }
-                j += 1;
-            }
-            return best;
-        }
-        if o == "inf" {
-            if o == "-inf" {
-                throw "norm: unreachable";
-            }
-            let best = 0.0;
-            let i = 0;
-            while i < rows {
-                let s = 0.0;
-                let j = 0;
-                while j < cols {
-                    s += mf.m_abs(core.to_float_safe(mget(a, i, j)));
-                    j += 1;
-                }
-                if s > best {
-                    best = s;
-                }
-                i += 1;
-            }
-            return best;
-        }
-        if o == "-inf" {
-            let best = inf();
-            let i = 0;
-            while i < rows {
-                let s = 0.0;
-                let j = 0;
-                while j < cols {
-                    s += mf.m_abs(core.to_float_safe(mget(a, i, j)));
-                    j += 1;
-                }
-                if s < best {
-                    best = s;
-                }
-                i += 1;
-            }
-            return best;
-        }
-        throw "norm: unsupported ord for matrices (use 1, -1, 2, \"inf\", \"-inf\")";
+        return matrix_norm(a, kind);
     }
     throw "norm: requires a 1-D or 2-D array";
 }
@@ -1710,47 +1833,151 @@ public fn vander(x, n: int) {
 // contractions
 // ---------------------------------------------------------------------------
 
-/// Contract the last `axes` dimensions of a with the first `axes` of b.
-public fn tensordot(a, b, axes: int = 1) {
-    check_matrix("tensordot", a);
-    check_matrix("tensordot", b);
-    if axes <= 0 {
-        throw "tensordot: axes must be positive";
+fn axis_index(xs: list, v: int) -> int {
+    let i = 0;
+    while i < len(xs) {
+        if xs[i] == v {
+            return i;
+        }
+        i += 1;
     }
+    return -1;
+}
+
+/// Contract the last `axes` dimensions of a with the first `axes` of b, or
+/// accept a pair of axis lists as numpy does: axes=([0,1], [2,0]).
+public fn tensordot(a, b, axes = 1) {
+    core.check_array_pub("tensordot", a);
+    core.check_array_pub("tensordot", b);
     let na = len(a.shape);
     let nb = len(b.shape);
-    if axes > na {
-        throw "tensordot: axes exceeds the rank of a";
+    let ax_a = list();
+    let ax_b = list();
+    if type_of(axes) == "list" {
+        if len(axes) != 2 {
+            throw "tensordot: axes must be (axes_a, axes_b)";
+        }
+        let given_a = axes[0];
+        let given_b = axes[1];
+        if type_of(given_a) != "list" {
+            given_a = list(given_a);
+        }
+        if type_of(given_b) != "list" {
+            given_b = list(given_b);
+        }
+        if len(given_a) != len(given_b) {
+            throw "tensordot: axes_a and axes_b must have the same length";
+        }
+        let i = 0;
+        while i < len(given_a) {
+            let x = given_a[i];
+            let y = given_b[i];
+            if x < 0 {
+                x += na;
+            }
+            if y < 0 {
+                y += nb;
+            }
+            if x < 0 or x >= na or y < 0 or y >= nb {
+                throw "tensordot: axis out of range";
+            }
+            if axis_index(ax_a, x) >= 0 or axis_index(ax_b, y) >= 0 {
+                throw "tensordot: repeated axis in axes";
+            }
+            ax_a.push(x);
+            ax_b.push(y);
+            i += 1;
+        }
+    } else {
+        if axes <= 0 {
+            throw "tensordot: axes must be positive";
+        }
+        if axes > na {
+            throw "tensordot: axes exceeds the rank of a";
+        }
+        if axes > nb {
+            throw "tensordot: axes exceeds the rank of b";
+        }
+        let i = na - axes;
+        while i < na {
+            ax_a.push(i);
+            i += 1;
+        }
+        i = 0;
+        while i < axes {
+            ax_b.push(i);
+            i += 1;
+        }
     }
-    if axes > nb {
-        throw "tensordot: axes exceeds the rank of b";
-    }
-    let k = 0;
-    let ka = 1;
-    let i = na - axes;
-    while i < na {
-        ka *= a.shape[i];
+    // contracted dimensions and their total size
+    let contracted = list();
+    let k = 1;
+    let i = 0;
+    while i < len(ax_a) {
+        let da = a.shape[ax_a[i]];
+        let db = b.shape[ax_b[i]];
+        if da != db {
+            throw "tensordot: contracted sizes differ (" + string(da) + " vs " + string(db) + ")";
+        }
+        contracted.push(da);
+        k *= da;
         i += 1;
     }
-    let kb = 1;
+    // remaining axes keep their original order, as in numpy
+    let rem_a = list();
     i = 0;
-    while i < axes {
-        kb *= b.shape[i];
+    while i < na {
+        if axis_index(ax_a, i) < 0 {
+            rem_a.push(i);
+        }
         i += 1;
     }
-    if ka != kb {
-        throw "tensordot: contracted sizes differ (" + string(ka) + " vs " + string(kb) + ")";
+    let rem_b = list();
+    i = 0;
+    while i < nb {
+        if axis_index(ax_b, i) < 0 {
+            rem_b.push(i);
+        }
+        i += 1;
     }
+    let out_shape = list();
+    i = 0;
+    while i < len(rem_a) {
+        out_shape.push(a.shape[rem_a[i]]);
+        i += 1;
+    }
+    i = 0;
+    while i < len(rem_b) {
+        out_shape.push(b.shape[rem_b[i]]);
+        i += 1;
+    }
+    let sta = core.compute_strides(a.shape);
+    let stb = core.compute_strides(b.shape);
+    // strides for decoding a flat row / column index over the surviving axes
+    let shape_a_rem = list();
+    i = 0;
+    while i < len(rem_a) {
+        shape_a_rem.push(a.shape[rem_a[i]]);
+        i += 1;
+    }
+    let shape_b_rem = list();
+    i = 0;
+    while i < len(rem_b) {
+        shape_b_rem.push(b.shape[rem_b[i]]);
+        i += 1;
+    }
+    let stra = core.compute_strides(shape_a_rem);
+    let strb = core.compute_strides(shape_b_rem);
     let rows = 1;
     i = 0;
-    while i < na - axes {
-        rows *= a.shape[i];
+    while i < len(rem_a) {
+        rows *= a.shape[rem_a[i]];
         i += 1;
     }
     let cols = 1;
-    i = axes;
-    while i < nb {
-        cols *= b.shape[i];
+    i = 0;
+    while i < len(rem_b) {
+        cols *= b.shape[rem_b[i]];
         i += 1;
     }
     let data = list();
@@ -1765,25 +1992,37 @@ public fn tensordot(a, b, axes: int = 1) {
         while c < cols {
             let acc = 0.0;
             let t = 0;
-            while t < ka {
-                acc += core.to_float_safe(a.data[r * ka + t]) * core.to_float_safe(b.data[t * cols + c]);
+            while t < k {
+                let rem = t;
+                let off_a = 0;
+                let off_b = 0;
+                let j = len(contracted) - 1;
+                while j >= 0 {
+                    let v = rem % contracted[j];
+                    rem = rem / contracted[j];
+                    off_a += v * sta[ax_a[j]];
+                    off_b += v * stb[ax_b[j]];
+                    j -= 1;
+                }
+                j = 0;
+                while j < len(rem_a) {
+                    let v = (r / stra[j]) % a.shape[rem_a[j]];
+                    off_a += v * sta[rem_a[j]];
+                    j += 1;
+                }
+                j = 0;
+                while j < len(rem_b) {
+                    let v = (c / strb[j]) % b.shape[rem_b[j]];
+                    off_b += v * stb[rem_b[j]];
+                    j += 1;
+                }
+                acc += core.to_float_safe(a.data[off_a]) * core.to_float_safe(b.data[off_b]);
                 t += 1;
             }
             data[r * cols + c] = acc;
             c += 1;
         }
         r += 1;
-    }
-    let out_shape = list();
-    i = 0;
-    while i < na - axes {
-        out_shape.push(a.shape[i]);
-        i += 1;
-    }
-    i = axes;
-    while i < nb {
-        out_shape.push(b.shape[i]);
-        i += 1;
     }
     if len(out_shape) == 0 {
         out_shape.push(1);

@@ -20,12 +20,12 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 | 5 Ufuncs | 12 | **partial** — frexp, ldexp, modf, divmod, fmax, fmin, reduce/accumulate/outer/at; `out=` and `where=` still impossible without operator dispatch (LB-32) | `ufunc.mt` |
 | 6 Reductions & statistics | 10 | **done** — nanquantile, nancumsum/prod, average(weights), histogram (now also with `bins="auto"/"fd"/"sturges"/"scott"/"sqrt"/"doane"/"rice"`), histogram_bin_edges, histogramdd, searchsorted, ediff1d, trapezoid | `aggx.mt` |
 | 7 Random | 10 | **partial** — SeedSequence, PCG32, MT19937 (bit-identical to numpy `RandomState`, verified by `tools/crosscheck_numpy.py`), Generator with 14 methods; PCG64/PCG64DXSM/Philox need a 128-bit state the runtime lacks | `random.mt` |
-| 8 Linear algebra | 14 | **done** — inner, vdot, multi_dot, general einsum (any operand count), einsum_path, batched matmul, numpy-style `dot` ndim dispatch (legacy scalar form stays as `vdot`) | `linalgx.mt`, `linalg.mt` |
+| 8 Linear algebra | 14 | **done** — inner, vdot, multi_dot, general einsum (any operand count, `...` broadcasting, accepted `optimize=`), einsum_path, tensordot with explicit axis pairs, batched matmul, numpy-style `dot` ndim dispatch (legacy scalar form stays as `vdot`) | `linalgx.mt`, `linalg.mt` |
 | 9 FFT | 10 | **done** — fftn/ifftn/rfftn/irfftn, hfft/ihfft, fftfreq/rfftfreq, axis selection, arbitrary lengths (already present) | `fftx.mt` |
 | 10 Polynomials | 8 | **done** — polyadd/sub/mul/div/pow, polycompanion, polyfromroots, polytrim, deriv/integ | `poly.mt` |
 | 11 I/O | 10 | **done** — byte-exact .npy and .npz, loadtxt/savetxt, n-D and all integer/float dtypes | `npyio.mt` |
 | 12 Performance | 10 | **partial** — no SIMD or threads (runtime); benchmark and chunking already present | `cli.mt bench` |
-| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 468 checks, plus `tools/crosscheck_numpy.py`: 210 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
+| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 526 checks, plus `tools/crosscheck_numpy.py`: 246 checks whose expectations come from a real NumPy install (found 9 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
 
 ## Verified against numpy
 
@@ -52,7 +52,7 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 
 ## L1 batch (stack roadmap)
 
-Six "no runtime dependency" API-width gaps from `docs/stack-roadmap.md` L1,
+Nine "no runtime dependency" API-width gaps from `docs/stack-roadmap.md` L1,
 all implemented and cross-checked against NumPy:
 
 - **L1.1 `dot` matrix semantics** — `dot` now dispatches on ndim like numpy
@@ -88,6 +88,24 @@ all implemented and cross-checked against NumPy:
   `delta = (start+step) - start`); `linspace` pins the final sample to `stop`
   exactly when `endpoint=true`. `num=0`/`num=1`/`endpoint=false` behaviour
   already matched and is now pinned by tests.
+- **L1.4 `tensordot` axis pairs** — `axes` may be an int (last axes of a vs
+  first axes of b) or a pair of axis lists, e.g. `([0,2],[1,0])`, with
+  different lengths, negative indices and different operand ranks. The
+  output order is numpy's: un-contracted a axes followed by b axes. The
+  previous 2-D-only restriction is gone.
+- **L1.5 `einsum` n operands + ellipsis** — the facade now routes `einsum`
+  through the general engine in `linalgx.mt`: any number of operands,
+  `...` broadcast ellipsis (explicit and implicit output), diagonals and
+  sums. `optimize=` is accepted for numpy compatibility but **ignored** —
+  the engine walks the full index space and has no optimizer. The old
+  `einsum_multi` spelling remains as a wrapper.
+- **L1.6 `norm` ord range and axis** — vectors support `0`, `±1`, `±2`,
+  `±inf` (including `inf()`/`-inf()`), with numpy's reciprocal-sum meaning
+  for `ord=-1`; matrices support `1`, `-1`, `2` (largest singular value),
+  `-2` (smallest singular value), `±inf`, `"fro"`, `"nuc"` and the
+  Frobenius default. `axis=0/1` returns numpy-shaped per-column/per-row
+  vector norms. Spectral, smallest-singular-value and nuclear orders use
+  the existing Jacobi SVD.
 
 A seventh defect surfaced while cross-checking those set operations: feeding
 NaN to `unique`, `sort`, `argsort`, `sort_rows` or any of the five set ops
@@ -107,10 +125,10 @@ Pinned by 7 differential assertions and 7 NumPy-derived cross-check cases.
 |---|---|---|
 | modules | 19 | 28 |
 | facade exports | 569 | 681 |
-| public functions | 600 | 706 |
+| public functions | 600 | 707 |
 | self-test checks | 630 | 757 |
-| differential checks | 337 | 468 |
-| NumPy cross-check cases | 0 | 210 |
+| differential checks | 337 | 526 |
+| NumPy cross-check cases | 0 | 246 |
 | examples × 3 engines | 10 | 11 |
 
 ## Defects found by the NumPy cross-check
@@ -127,6 +145,8 @@ regression assertion:
 | `modulo` used truncating `%` | disagreed with `numpy.mod` for opposite-sign operands (C `fmod` vs floor) | floor-based `x - y*floor(x/y)`; int path shifted into the divisor's half |
 | `digitize` returned a 0-based bin | off by one from NumPy for every in-range value, `-1` for underflow | count of `edges <= x`, i.e. `searchsorted(..., side="right")` |
 | `MT19937.random()` used one 32-bit draw, seeded through `SeedSequence` | 32-bit mantissa instead of NumPy's 53-bit; only seed 0 matched NumPy's stream | two-draw `random_double`; `init_genrand` seeding |
+| `round` used half-away-from-zero | ties rounded the wrong way for both signs (`[0.5,1.5,2.5,-0.5]` → `[1,2,3,-1]` vs NumPy's `[0,2,2,-0]`) | shared `round_scalar` now rounds half to even; `rint`/`around` do not exist in this package, so no other helper needed |
+| vector `norm(ord=-1)` used `min(|x|)` | matched NumPy only when a zero entry was present; NumPy actually computes `(sum |x|^-1)^-1` | reciprocal-sum formula, with zero entries returning 0 |
 
 `irfft`, `ifft2`, `rfft2` and `irfft2` were also missing (only their forward
 counterparts existed) and are now exported, bringing the facade to 681.
@@ -139,12 +159,23 @@ returns 10). The length is now `ceil((stop-start)/step)` with numpy's exact
 sample formula, verified bit-for-bit by the cross-check. `linspace` likewise
 now pins its last sample to `stop` exactly (numpy's endpoint behaviour)
 instead of accumulating a possible last-ulp drift.
-## Known divergence found but not yet fixed: `round`
+## Eighth divergence found and fixed: `round`
 
-`ll.round` rounds ties **half away from zero**; NumPy uses banker's rounding
-(round half to even). `round([0.5, 1.5, 2.5, -0.5])` gives `[1, 2, 3, -1]`
-here and `[0, 2, 2, -0]` in numpy 2.5.5. Found while implementing L1.2; the
-percentile `nearest` path implements banker's rounding locally rather than
-depending on `round`. Not fixed in this batch to avoid changing a global
-behaviour without its own cross-check coverage — track as a follow-up with
-a NumPy-derived tie-case set.
+`ll.round` used to round ties **half away from zero**; NumPy uses banker's
+rounding (round half to even). `round([0.5, 1.5, 2.5, -0.5])` gave
+`[1, 2, 3, -1]` here and `[0, 2, 2, -0]` in numpy 2.5.5. Found while
+implementing L1.2 and now fixed: the single shared `round_scalar` helper
+rounds half to even via floor/ceil, so every `ll.round` caller (any
+`digits`, positive or negative) inherits NumPy's semantics. There are no
+separate `rint` or `around` functions in this package. Five NumPy-derived
+cross-check cases (both signs, odd/even decimal counts, binary
+representation edge cases such as 2.675 and negative decimals) plus 20
+differential assertions pin the new behaviour. The percentile `nearest`
+path had already implemented banker's rounding locally; it remains correct.
+
+A ninth divergence surfaced while adding L1.6: vector `norm(ord=-1)` used
+`min(|x|)`, which agrees with NumPy only when the vector contains a zero.
+NumPy computes `(sum |x|^-1)^-1`; the cross-check caught it on a strictly
+positive vector and the reciprocal-sum formula is now used (zero entries
+still yield 0). Five NumPy-derived cross-check cases and one differential
+assertion pin it.

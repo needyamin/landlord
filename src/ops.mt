@@ -714,13 +714,23 @@ fn trunc_vals(x) -> float {
     return float(int(core.to_float_safe(x)));
 }
 
-/// Scalar round-half-away-from-zero (the builtin `round` is shadowed by the
-/// array-level round() in this module, so rounding is done explicitly).
+/// Scalar round-half-to-even (banker's rounding), matching numpy's `rint`.
+/// The builtin `round` is shadowed by the array-level round() in this module,
+/// so rounding is done explicitly from floor/ceil.
 fn round_scalar(f: float) -> float {
-    if f >= 0.0 {
-        return mf.m_floor(f + 0.5);
+    let fl = mf.m_floor(f);
+    let frac = f - fl;
+    if frac < 0.5 {
+        return fl;
     }
-    return mf.m_ceil(f - 0.5);
+    if frac > 0.5 {
+        return fl + 1.0;
+    }
+    // exact tie: prefer the even neighbour
+    if fl == mf.m_floor(fl / 2.0) * 2.0 {
+        return fl;
+    }
+    return fl + 1.0;
 }
 
 fn round_to_vals(x, digits) -> float {

@@ -719,8 +719,8 @@ public fn diag(a) {
 public fn trace(a) -> float {
     return la.trace(a);
 }
-public fn norm(a, ord) {
-    return la.norm(a, ord);
+public fn norm(a, ord, axis = null) {
+    return la.norm(a, ord, axis);
 }
 public fn det(a) -> float {
     return la.det(a);
@@ -773,11 +773,8 @@ public fn hilbert(n: int) {
 public fn vander(x, n: int) {
     return la.vander(x, n);
 }
-public fn tensordot(a, b, axes: int = 1) {
+public fn tensordot(a, b, axes = 1) {
     return la.tensordot(a, b, axes);
-}
-public fn einsum(spec: string, ops: list) {
-    return la.einsum(spec, ops);
 }
 
 
@@ -2125,6 +2122,9 @@ public fn multi_dot(arrays: list) {
 }
 public fn einsum_path(arrays: list) -> list {
     return lx.einsum_path(arrays);
+}
+public fn einsum(spec: string, arrays: list, optimize = false) {
+    return lx.einsum(spec, arrays, optimize);
 }
 public fn einsum_multi(spec: string, arrays: list) {
     return lx.einsum_multi(spec, arrays);

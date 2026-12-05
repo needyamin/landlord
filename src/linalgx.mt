@@ -214,64 +214,245 @@ public fn einsum_path(arrays: list) -> list {
 // general einsum
 // ---------------------------------------------------------------------------
 
-/// Einstein summation over any number of operands (numpy einsum).
+/// Einstein summation over any number of operands (numpy einsum), including
+/// "..." broadcast ellipses and implicit output.
 ///
 /// Examples: "ij,jk->ik" (matmul), "ii->i" (diagonal), "ij->ji" (transpose),
-/// "ij->" (total sum), "i,j->ij" (outer product).
-/// Ellipsis ("...") is not supported — pass explicit labels instead.
-public fn einsum_multi(spec: string, arrays: list) {
+/// "ij->" (total sum), "i,j->ij" (outer product), "...ij,jk->i...k".
+/// `optimize` is accepted for numpy compatibility; the engine walks the full
+/// index space and has no optimizer to apply.
+public fn einsum(spec: string, arrays: list, optimize = false) {
     if len(arrays) == 0 {
         throw "einsum: no operands";
     }
-    if spec.contains("...") {
-        throw "einsum: ellipsis is not supported (write the labels explicitly)";
+    let arrow = spec.split("->");
+    if len(arrow) > 2 {
+        throw "einsum: spec must contain at most one '->'";
     }
-    let parsed = parse_einsum(spec);
-    let subs = parsed[0];
-    let out_subs = parsed[1];
+    let subs = arrow[0].split(",");
     if len(subs) != len(arrays) {
         throw "einsum: " + string(len(subs)) + " subscripts for " + string(len(arrays)) + " operands";
     }
-    // letters in order of appearance, with their dimension
-    let letters = list();
-    let dims = list();
+    let has_out = len(arrow) > 1;
+    let out_sub = "";
+    if has_out {
+        out_sub = arrow[1].trim();
+    }
+    // Split each subscript into explicit labels before / after an ellipsis.
+    let parsed = list();
+    let max_ell = 0;
     let i = 0;
     while i < len(arrays) {
+        let p = parse_sub(subs[i].trim());
         let a = arrays[i];
-        let sub = subs[i];
-        if len(a.shape) != len(sub) {
-            throw "einsum: operand " + string(i) + " is " + string(len(a.shape)) + "-D but has subscript '" + sub + "'";
+        core.check_array_pub("einsum", a);
+        let explicit = len(p[0]) + len(p[2]);
+        let rank = len(a.shape);
+        let er = 0;
+        if p[1] {
+            if explicit > rank {
+                throw "einsum: more explicit labels than dimensions in operand " + string(i);
+            }
+            er = rank - explicit;
+        } else {
+            if explicit != rank {
+                throw "einsum: operand " + string(i) + " is " + string(rank) + "-D but has subscript '" + subs[i] + "'";
+            }
         }
+        if er > max_ell {
+            max_ell = er;
+        }
+        parsed.push(list(p[0], p[1], p[2], rank));
+        i += 1;
+    }
+    // Ellipsis labels must not clash with explicit labels.
+    let prefix = "@";
+    i = 0;
+    while i < len(parsed) {
+        let p = parsed[i];
         let k = 0;
-        while k < len(sub) {
-            let ch = sub[k];
-            let at = index_of(letters, ch);
-            if at < 0 {
-                letters.push(ch);
-                dims.push(a.shape[k]);
+        while k < len(p[0]) {
+            if p[0][k] == prefix {
+                prefix = prefix + "@";
+            }
+            k += 1;
+        }
+        k = 0;
+        while k < len(p[2]) {
+            if p[2][k] == prefix {
+                prefix = prefix + "@";
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+    // Broadcast the ellipsis dimensions (size 1 pads the leading positions).
+    let ell_dims = list();
+    let e = 0;
+    while e < max_ell {
+        ell_dims.push(1);
+        e += 1;
+    }
+    i = 0;
+    while i < len(arrays) {
+        let p = parsed[i];
+        if p[1] {
+            let er = p[3] - len(p[0]) - len(p[2]);
+            e = 0;
+            while e < er {
+                let pos = max_ell - er + e;
+                let d = arrays[i].shape[len(p[0]) + e];
+                if ell_dims[pos] == 1 and d != 1 {
+                    ell_dims[pos] = d;
+                } else if d != 1 and ell_dims[pos] != d {
+                    throw "einsum: ellipsis dimensions do not broadcast";
+                }
+                e += 1;
+            }
+        }
+        i += 1;
+    }
+    // Expand every operand to a full label / shape list.
+    let op_labels = list();
+    let op_shapes = list();
+    i = 0;
+    while i < len(arrays) {
+        let p = parsed[i];
+        let labs = list();
+        let shp = list();
+        let k = 0;
+        while k < len(p[0]) {
+            labs.push(p[0][k]);
+            shp.push(arrays[i].shape[k]);
+            k += 1;
+        }
+        let er = p[3] - len(p[0]) - len(p[2]);
+        e = 0;
+        while e < max_ell {
+            labs.push(prefix + string(e));
+            if e < max_ell - er {
+                shp.push(1);
             } else {
-                if dims[at] != a.shape[k] {
-                    throw "einsum: label '" + ch + "' has size " + string(dims[at]) + " and " + string(a.shape[k]);
+                shp.push(arrays[i].shape[len(p[0]) + e - (max_ell - er)]);
+            }
+            e += 1;
+        }
+        k = 0;
+        while k < len(p[2]) {
+            labs.push(p[2][k]);
+            shp.push(arrays[i].shape[len(p[0]) + er + k]);
+            k += 1;
+        }
+        op_labels.push(labs);
+        op_shapes.push(shp);
+        i += 1;
+    }
+    // Collect labels in first-appearance order; ellipsis labels may broadcast.
+    let labels = list();
+    let dims = list();
+    i = 0;
+    while i < len(op_labels) {
+        let labs = op_labels[i];
+        let shp = op_shapes[i];
+        let k = 0;
+        while k < len(labs) {
+            let lab = labs[k];
+            let d = shp[k];
+            let at = index_of(labels, lab);
+            if at < 0 {
+                labels.push(lab);
+                dims.push(d);
+            } else if d != dims[at] {
+                if lab.starts_with(prefix) and dims[at] == 1 {
+                    dims[at] = d;
+                } else if not (lab.starts_with(prefix) and d == 1) {
+                    throw "einsum: label '" + lab + "' has conflicting sizes";
                 }
             }
             k += 1;
         }
         i += 1;
     }
-    let out_pos = list();
-    i = 0;
-    while i < len(out_subs) {
-        let at = index_of(letters, out_subs[i]);
-        if at < 0 {
-            throw "einsum: output label '" + out_subs[i] + "' does not appear in any operand";
+    // Resolve the output labels.
+    let out_labels = list();
+    if has_out {
+        let op = parse_sub(out_sub);
+        let k = 0;
+        while k < len(op[0]) {
+            out_labels.push(op[0][k]);
+            k += 1;
         }
-        out_pos.push(at);
+        if op[1] {
+            e = 0;
+            while e < max_ell {
+                out_labels.push(prefix + string(e));
+                e += 1;
+            }
+        }
+        k = 0;
+        while k < len(op[2]) {
+            out_labels.push(op[2][k]);
+            k += 1;
+        }
+    } else {
+        // implicit: ellipsis dims first, then labels seen once, alphabetically
+        let counts = list();
+        i = 0;
+        while i < len(labels) {
+            counts.push(0);
+            i += 1;
+        }
+        i = 0;
+        while i < len(op_labels) {
+            let labs = op_labels[i];
+            let k = 0;
+            while k < len(labs) {
+                counts[index_of(labels, labs[k])] += 1;
+                k += 1;
+            }
+            i += 1;
+        }
+        let picked = list();
+        i = 0;
+        while i < max_ell {
+            picked.push(prefix + string(i));
+            i += 1;
+        }
+        i = 0;
+        while i < len(labels) {
+            if counts[i] == 1 and not labels[i].starts_with(prefix) {
+                picked.push(labels[i]);
+            }
+            i += 1;
+        }
+        let j = max_ell + 1;
+        while j < len(picked) {
+            let key = picked[j];
+            let k = j - 1;
+            while k >= max_ell and picked[k] > key {
+                picked[k + 1] = picked[k];
+                k -= 1;
+            }
+            picked[k + 1] = key;
+            j += 1;
+        }
+        i = 0;
+        while i < len(picked) {
+            out_labels.push(picked[i]);
+            i += 1;
+        }
+    }
+    i = 0;
+    while i < len(out_labels) {
+        if index_of(labels, out_labels[i]) < 0 {
+            throw "einsum: output label '" + out_labels[i] + "' does not appear in any operand";
+        }
         i += 1;
     }
     let out_shape = list();
     i = 0;
-    while i < len(out_pos) {
-        out_shape.push(dims[out_pos[i]]);
+    while i < len(out_labels) {
+        out_shape.push(dims[index_of(labels, out_labels[i])]);
         i += 1;
     }
     let out_total = 1;
@@ -301,7 +482,6 @@ public fn einsum_multi(spec: string, arrays: list) {
     }
     let flat = 0;
     while flat < total {
-        // decode the flat position into per-letter values
         let rem = flat;
         let k = len(dims) - 1;
         while k >= 0 {
@@ -312,84 +492,68 @@ public fn einsum_multi(spec: string, arrays: list) {
         let prod = 1.0;
         i = 0;
         while i < len(arrays) {
-            let a = arrays[i];
-            let sub = subs[i];
-            let a_strides = core.compute_strides(a.shape);
+            let labs = op_labels[i];
+            let a_strides = core.compute_strides(op_shapes[i]);
             let off = 0;
             let p = 0;
-            while p < len(sub) {
-                off += vals[index_of(letters, sub[p])] * a_strides[p];
+            while p < len(labs) {
+                let at = index_of(labels, labs[p]);
+                if op_shapes[i][p] == dims[at] {
+                    off += vals[at] * a_strides[p];
+                }
+                // otherwise this is a broadcast dimension: stride 0
                 p += 1;
             }
-            prod *= core.to_float_safe(a.data[off]);
+            prod *= core.to_float_safe(arrays[i].data[off]);
             i += 1;
         }
         let o_off = 0;
         i = 0;
-        while i < len(out_pos) {
-            o_off += vals[out_pos[i]] * out_strides[i];
+        while i < len(out_labels) {
+            o_off += vals[index_of(labels, out_labels[i])] * out_strides[i];
             i += 1;
         }
         out_data[o_off] += prod;
         flat += 1;
     }
+    if len(out_shape) == 0 {
+        return out_data[0];
+    }
     return new NDArray(out_shape, out_data, "float", "float64");
 }
 
-fn parse_einsum(spec: string) -> list {
-    let arrow = spec.split("->");
-    let left = arrow[0];
-    let subs = left.split(",");
-    let out = "";
-    if len(arrow) > 1 {
-        out = arrow[1];
-    } else {
-        // implicit output: labels seen exactly once, alphabetically
-        let counts = list();
-        let labels = list();
-        let i = 0;
-        while i < len(subs) {
-            let k = 0;
-            while k < len(subs[i]) {
-                let ch = subs[i][k];
-                let at = index_of(labels, ch);
-                if at < 0 {
-                    labels.push(ch);
-                    counts.push(1);
-                } else {
-                    counts[at] += 1;
-                }
-                k += 1;
-            }
-            i += 1;
-        }
-        let picked = list();
-        i = 0;
-        while i < len(labels) {
-            if counts[i] == 1 {
-                picked.push(labels[i]);
-            }
-            i += 1;
-        }
-        // alphabetical order
-        let j = 1;
-        while j < len(picked) {
-            let key = picked[j];
-            let k = j - 1;
-            while k >= 0 and picked[k] > key {
-                picked[k + 1] = picked[k];
-                k -= 1;
-            }
-            picked[k + 1] = key;
-            j += 1;
-        }
-        i = 0;
-        while i < len(picked) {
-            out = out + picked[i];
-            i += 1;
-        }
+/// Backwards-compatible spelling of `einsum`.
+public fn einsum_multi(spec: string, arrays: list) {
+    let r = einsum(spec, arrays, false);
+    if type_of(r) == "NDArray" {
+        return r;
     }
-    return list(subs, out);
+    return new NDArray(list(), list(r), "float", "float64");
+}
+
+/// Split a subscript into (labels before ellipsis, has ellipsis, labels after).
+fn parse_sub(sub: string) -> list {
+    let before = list();
+    let after = list();
+    let ell = false;
+    let i = 0;
+    while i < len(sub) {
+        if i + 3 <= len(sub) and sub.slice(i, i + 3) == "..." {
+            ell = true;
+            i += 3;
+            continue;
+        }
+        let ch = sub.slice(i, i + 1);
+        if ch != " " {
+            if ell {
+                after.push(ch);
+            } else {
+                before.push(ch);
+            }
+        }
+        i += 1;
+    }
+    return list(before, ell, after);
 }
 
 fn index_of(xs: list, ch) -> int {
