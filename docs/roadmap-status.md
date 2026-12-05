@@ -23,9 +23,9 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 | 8 Linear algebra | 14 | **done** — inner, vdot, multi_dot, general einsum (any operand count, `...` broadcasting, accepted `optimize=`), einsum_path, tensordot with explicit axis pairs, batched matmul, numpy-style `dot` ndim dispatch (legacy scalar form stays as `vdot`) | `linalgx.mt`, `linalg.mt` |
 | 9 FFT | 10 | **done** — fftn/ifftn/rfftn/irfftn, hfft/ihfft, fftfreq/rfftfreq, axis selection, arbitrary lengths (already present) | `fftx.mt` |
 | 10 Polynomials | 8 | **done** — polyadd/sub/mul/div/pow, polycompanion, polyfromroots, polytrim, deriv/integ | `poly.mt` |
-| 11 I/O | 10 | **done** — byte-exact .npy and .npz, loadtxt/savetxt, n-D and all integer/float dtypes | `npyio.mt` |
+| 11 I/O | 10 | **done** — byte-exact .npy and .npz, loadtxt/savetxt, genfromtxt/fromfile (binary and text), n-D and all integer/float dtypes | `npyio.mt` |
 | 12 Performance | 10 | **partial** — no SIMD or threads (runtime); benchmark and chunking already present | `cli.mt bench` |
-| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 526 checks, plus `tools/crosscheck_numpy.py`: 246 checks whose expectations come from a real NumPy install (found 9 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
+| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 547 checks, plus `tools/crosscheck_numpy.py`: 266 checks whose expectations come from a real NumPy install (found 9 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
 
 ## Verified against numpy
 
@@ -36,6 +36,11 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
   ways.
 - `fftn`, `rfftn`, `hfft`, `ihfft`, `fftfreq`, `rfftfreq` outputs match
   `numpy.fft` to 1e-7 on the fixtures used in the self-test.
+- File IO is cross-checked with real files: the differential tool writes text
+  fixtures with `np.savetxt` and binary fixtures with `ndarray.tofile`, then
+  the generated Spid3r program reads them with `loadtxt`/`genfromtxt`/`fromfile`
+  and is compared against `np.loadtxt`/`np.genfromtxt`/`np.fromfile` (20 new
+  cases, including all six binary dtypes and a names= DataFrame).
 - dtype casting: `astype(uint8)` on 300 → 44, `int8` on −129 → 127, float32
   rounding of 0.1 → 0.10000000149011612.
 
@@ -49,6 +54,13 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 - `fromfunction` receives one index **list** (Spid3r closures have fixed arity).
 - `savez_compressed` equals `savez`: the runtime's zip writer does not deflate.
 - `average(..., returned=true)` returns `map("average", ..., "sum_of_weights", ...)`.
+- `genfromtxt` accepts `max_rows` together with `skip_footer` (NumPy forbids
+  that combination); the footer is skipped first, then max_rows is applied.
+  `invalid_raise=false` skips ragged/unparseable rows as requested here, while
+  NumPy only applies that flag to inconsistent column counts. Numeric-looking
+  tokens such as `"nan"` parse to their value before missing-token filling.
+  The requested default fill is NaN, so with an integer `dtype` a missing
+  field becomes 0 after `astype` (NumPy's own integer default is -1).
 
 ## L1 batch (stack roadmap)
 
@@ -106,6 +118,15 @@ all implemented and cross-checked against NumPy:
   Frobenius default. `axis=0/1` returns numpy-shaped per-column/per-row
   vector norms. Spectral, smallest-singular-value and nuclear orders use
   the existing Jacobi SVD.
+- **L1.8 text IO width** — new `genfromtxt` supports delimiter/whitespace
+  splitting, `skip_header`/`skip_footer` (plus the `skiprows` alias),
+  `comments`, missing/filling token lists, `invalid_raise`, `max_rows`,
+  `dtype` and `names=true` (returns a DataFrame). New `fromfile` reads raw
+  little-endian float64/32, int64/32, uint8 and bool (or any core dtype alias)
+  in binary mode, or a separated text file in `sep != ""` mode, with `count`
+  limiting values. `loadtxt` gains trailing `max_rows` and `comments`
+  parameters without changing its existing four positional arguments. All 20
+  new paths are cross-checked against NumPy-written files.
 
 A seventh defect surfaced while cross-checking those set operations: feeding
 NaN to `unique`, `sort`, `argsort`, `sort_rows` or any of the five set ops
@@ -124,11 +145,11 @@ Pinned by 7 differential assertions and 7 NumPy-derived cross-check cases.
 | metric | before | after |
 |---|---|---|
 | modules | 19 | 28 |
-| facade exports | 569 | 681 |
-| public functions | 600 | 707 |
+| facade exports | 569 | 683 |
+| public functions | 600 | 709 |
 | self-test checks | 630 | 757 |
-| differential checks | 337 | 526 |
-| NumPy cross-check cases | 0 | 246 |
+| differential checks | 337 | 547 |
+| NumPy cross-check cases | 0 | 266 |
 | examples × 3 engines | 10 | 11 |
 
 ## Defects found by the NumPy cross-check

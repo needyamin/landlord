@@ -18,6 +18,7 @@
 
 import "core" as core;
 import "creation" as cr;
+import "dataframe" as dfm;
 import { NDArray } from "core";
 
 const HEX_DIGITS: string = "0123456789abcdef";
@@ -411,13 +412,17 @@ public fn load_npz(path: string) {
 
 /// Read a whitespace- or delimiter-separated numeric table (numpy loadtxt).
 ///
-/// Blank lines and lines starting with `#` are skipped. Rows must have equal
-/// length; a single row returns a 1-D array, several rows a 2-D array.
-public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: string = "float64") {
+/// Blank lines and lines starting with `comments` are skipped. Rows must have
+/// equal length; a single row returns a 1-D array, several rows a 2-D array.
+/// `max_rows` caps the number of data rows (-1 means unlimited); an empty
+/// table returns an empty 1-D array. The first four parameters keep their
+/// original positional meaning, so existing callers are unaffected.
+public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: string = "float64", max_rows: int = -1, comments: string = "#") {
     let text = read_file(path).unwrap();
     let lines = text.split("\n");
     let rows = list();
     let width = -1;
+    let seen = 0;
     let i = 0;
     while i < len(lines) {
         let raw = lines[i];
@@ -429,8 +434,11 @@ public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: stri
         if len(line) == 0 {
             continue;
         }
-        if line.starts_with("#") {
+        if len(comments) > 0 and line.starts_with(comments) {
             continue;
+        }
+        if max_rows >= 0 and seen >= max_rows {
+            break;
         }
         let cells = list();
         if delimiter == null {
@@ -449,9 +457,11 @@ public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: stri
             throw "loadtxt: line " + string(i) + " has " + string(len(cells)) + " columns, expected " + string(width);
         }
         rows.push(cells);
+        seen += 1;
     }
+    let canon = core.resolve_dtype(dtype);
     if len(rows) == 0 {
-        return new NDArray(list(0), list(), "float", "float64");
+        return new NDArray(list(0), list(), cr.storage_of(canon), canon);
     }
     let flat = list();
     i = 0;
@@ -463,11 +473,12 @@ public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: stri
         }
         i += 1;
     }
-    let arr = core.array(flat, null);
+    let arr = core.astype(core.array(flat, null), dtype);
     if len(rows) == 1 {
-        return core.astype(arr, dtype);
+        return arr;
     }
-    return core.astype(arr.reshape(list(len(rows), width)), dtype);
+    // Reshape directly: core.reshape() drops the canonical dtype name.
+    return new NDArray(list(len(rows), width), arr.data, cr.storage_of(canon), canon);
 }
 
 fn split_ws(line: string) -> list {
@@ -490,6 +501,315 @@ fn split_ws(line: string) -> list {
         out.push(cur);
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// genfromtxt / fromfile: practical numpy file-input subset
+// ---------------------------------------------------------------------------
+
+// Strict whitespace split for genfromtxt: only spaces and tabs separate
+// fields (loadtxt's legacy helper also accepts commas).
+fn io_split_ws(line: string) -> list {
+    let out = list();
+    let cur = "";
+    let i = 0;
+    while i < len(line) {
+        let ch = line[i];
+        if ch == " " or ch == "\t" or ch == "\r" {
+            if len(cur) > 0 {
+                out.push(cur);
+                cur = "";
+            }
+        } else {
+            cur = cur + ch;
+        }
+        i += 1;
+    }
+    if len(cur) > 0 {
+        out.push(cur);
+    }
+    return out;
+}
+
+fn io_split_cells(line: string, delimiter) -> list {
+    if delimiter == null or len(delimiter) == 0 or delimiter == " " or delimiter == "\t" {
+        return io_split_ws(line);
+    }
+    let out = list();
+    let bits = line.split(delimiter);
+    let i = 0;
+    while i < len(bits) {
+        out.push(bits[i].trim());
+        i += 1;
+    }
+    return out;
+}
+
+// Missing tokens are always the numpy defaults plus whatever the caller
+// passes; a token may be a single string or a list of strings.
+fn io_missing_tokens(v) -> list {
+    let out = list("", "NA", "N/A");
+    if v == null {
+        return out;
+    }
+    if type_of(v) == "list" or type_of(v) == "vector" {
+        let i = 0;
+        while i < len(v) {
+            out.push(string(v[i]));
+            i += 1;
+        }
+        return out;
+    }
+    out.push(string(v));
+    return out;
+}
+
+fn io_has_token(tokens: list, token: string) -> bool {
+    let i = 0;
+    while i < len(tokens) {
+        if tokens[i] == token {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn io_fill_value(v) -> float {
+    if v == null {
+        return nan();
+    }
+    if type_of(v) == "list" or type_of(v) == "vector" {
+        if len(v) > 0 {
+            return core.to_float_safe(v[0]);
+        }
+        return nan();
+    }
+    return core.to_float_safe(v);
+}
+
+fn io_is_data_line(line: string, comments: string) -> bool {
+    if len(line) == 0 {
+        return false;
+    }
+    if len(comments) > 0 and line.starts_with(comments) {
+        return false;
+    }
+    return true;
+}
+
+/// Read a numeric text table with numpy genfromtxt's common knobs.
+///
+/// `delimiter` null/"" means whitespace; a string splits on that exact
+/// separator. `skip_header` counts physical lines and `skip_footer` counts
+/// trailing non-empty lines (the `skiprows` alias is honoured when
+/// `skip_header` is still zero); `comments` marks line prefixes to ignore,
+/// blank lines are always ignored.
+/// `missing_values` accepts a token or list of tokens, replaced by
+/// `filling_values` (default NaN); numeric literals such as "nan" parse as
+/// values first, like numpy. `invalid_raise=true` throws on ragged or
+/// unparseable rows; `false` skips those rows. `max_rows` caps the number of
+/// data rows (-1 means unlimited) and cannot be combined with skip_footer in
+/// numpy -- here max_rows is applied after skipping the footer. `names=true`
+/// reads the first data-quality line as column names and returns a DataFrame.
+public fn genfromtxt(path: string, delimiter = null, skip_header: int = 0, skip_footer: int = 0, comments: string = "#", missing_values = null, filling_values = null, invalid_raise: bool = true, max_rows: int = -1, dtype: string = "float64", names: bool = false, skiprows = null) {
+    let text = read_file(path).unwrap();
+    let lines = text.split("\n");
+    let head = skip_header;
+    if skiprows != null and head == 0 {
+        head = int(skiprows);
+    }
+    if head < 0 {
+        head = 0;
+    }
+    let tail = skip_footer;
+    if tail < 0 {
+        tail = 0;
+    }
+    // Trailing blank lines (including the one after a final "\n") do not
+    // count towards skip_footer; numpy counts trailing non-empty lines.
+    let last = len(lines);
+    while last > head {
+        if len(lines[last - 1].trim()) == 0 {
+            last -= 1;
+        } else {
+            break;
+        }
+    }
+    let end = last - tail;
+    if end < head {
+        end = head;
+    }
+    let miss = io_missing_tokens(missing_values);
+    let fill = io_fill_value(filling_values);
+    let rows = list();
+    let headers = list();
+    let width = -1;
+    let i = head;
+    while i < end {
+        let line = lines[i].trim();
+        i += 1;
+        if not io_is_data_line(line, comments) {
+            continue;
+        }
+        let cells = io_split_cells(line, delimiter);
+        if names and len(headers) == 0 {
+            let c = 0;
+            while c < len(cells) {
+                headers.push(cells[c]);
+                c += 1;
+            }
+            continue;
+        }
+        if len(cells) == 0 {
+            continue;
+        }
+        if width < 0 {
+            width = len(cells);
+        } elif len(cells) != width {
+            if invalid_raise {
+                throw "genfromtxt: line " + string(i) + " has " + string(len(cells)) + " columns, expected " + string(width);
+            }
+            continue;
+        }
+        if max_rows >= 0 and len(rows) >= max_rows {
+            break;
+        }
+        let row = list();
+        let bad = false;
+        let k = 0;
+        while k < width {
+            let cell = cells[k];
+            let v = nan();
+            let parsed = true;
+            try {
+                v = float(cell);
+            } catch (_e) {
+                parsed = false;
+            }
+            if not parsed {
+                // Numeric-looking tokens such as "nan" always parse to their
+                // value, like numpy; missing tokens only catch what float()
+                // rejects (e.g. "", "NA", "N/A").
+                if io_has_token(miss, cell) {
+                    v = fill;
+                } elif invalid_raise {
+                    throw "genfromtxt: unparseable field '" + cell + "' on line " + string(i);
+                } else {
+                    bad = true;
+                    break;
+                }
+            }
+            row.push(v);
+            k += 1;
+        }
+        if bad {
+            continue;
+        }
+        rows.push(row);
+    }
+    let canon = core.resolve_dtype(dtype);
+    if len(rows) == 0 {
+        return new NDArray(list(0), list(), cr.storage_of(canon), canon);
+    }
+    let flat = list();
+    i = 0;
+    while i < len(rows) {
+        let k = 0;
+        while k < width {
+            flat.push(rows[i][k]);
+            k += 1;
+        }
+        i += 1;
+    }
+    let flat_arr = core.astype(core.array(flat, null), dtype);
+    if names {
+        let cols = map();
+        let c = 0;
+        while c < len(headers) {
+            let col = list();
+            let r = 0;
+            while r < len(rows) {
+                col.push(flat_arr.data[r * width + c]);
+                r += 1;
+            }
+            cols.set(headers[c], col);
+            c += 1;
+        }
+        return dfm.dataframe(cols);
+    }
+    if len(rows) == 1 {
+        return flat_arr;
+    }
+    // Preserve the requested dtype name (core.reshape() drops it).
+    return new NDArray(list(len(rows), width), flat_arr.data, cr.storage_of(canon), canon);
+}
+
+/// Read values from a file: numpy fromfile.
+///
+/// With `sep == ""` the file is raw little-endian binary; `dtype` supports
+/// float64/32, int64/32, uint8 and bool (plus the other core integer/float
+/// spellings) and truncated data is an error. With `sep != ""` the file is
+/// text split on that separator, with blank and comment lines skipped.
+/// `count = -1` reads everything; a count beyond the file size reads as many
+/// values as exist, matching numpy.
+public fn fromfile(path, dtype = "float64", count = -1, sep = "") {
+    let canon = "float64";
+    try {
+        canon = core.resolve_dtype(dtype);
+    } catch (_e) {
+        throw "fromfile: unsupported dtype " + string(dtype);
+    }
+    if sep == null or len(sep) == 0 {
+        let res = read_bytes(path);
+        if res.is_err() {
+            throw "fromfile: cannot read " + string(path) + ": " + string(res.unwrap_err());
+        }
+        let buf = res.unwrap();
+        let width = core.dtype_bits(canon) / 8;
+        if len(buf) % width != 0 {
+            throw "fromfile: truncated binary data in " + string(path) + " for dtype " + canon;
+        }
+        let n = len(buf) / width;
+        if count >= 0 and count < n {
+            n = count;
+        }
+        return cr.frombuffer(buf, canon, n);
+    }
+    let text = read_file(path).unwrap();
+    let lines = text.split("\n");
+    let vals = list();
+    let i = 0;
+    while i < len(lines) {
+        let line = lines[i].trim();
+        i += 1;
+        if not io_is_data_line(line, "#") {
+            continue;
+        }
+        let cells = io_split_cells(line, sep);
+        let k = 0;
+        while k < len(cells) {
+            if count >= 0 and len(vals) >= count {
+                break;
+            }
+            vals.push(cells[k]);
+            k += 1;
+        }
+        if count >= 0 and len(vals) >= count {
+            break;
+        }
+    }
+    let out = list();
+    i = 0;
+    while i < len(vals) {
+        try {
+            out.push(float(vals[i]));
+        } catch (_e) {
+            throw "fromfile: unparseable value '" + string(vals[i]) + "' in " + string(path);
+        }
+        i += 1;
+    }
+    return core.astype(core.array(out, null), dtype);
 }
 
 /// Write an array as a text table (numpy savetxt).

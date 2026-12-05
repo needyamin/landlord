@@ -32,8 +32,8 @@
 
 Everything is implemented in Spid3r itself on flat row-major storage, runs
 identically on the tree, VM and native (AOT) backends, and ships a built-in
-test suite: **757 self-test checks + 526 differential checks, all green**,
-plus **246 checks against a real NumPy installation**
+test suite: **757 self-test checks + 547 differential checks, all green**,
+plus **266 checks against a real NumPy installation**
 (`tools/crosscheck_numpy.py`).
 
 ```
@@ -102,7 +102,7 @@ fn main() {
 }
 ```
 
-A single `import "landlord/lib" as ll;` re-exports the whole API (681
+A single `import "landlord/lib" as ll;` re-exports the whole API (683
 functions). For method-style code, import the class types directly:
 
 ```spid3r
@@ -118,9 +118,9 @@ without installation:
 spid3r run examples/quickstart.mt
 spid3r run src/cli.mt demo        # guided tour
 spid3r run src/cli.mt selftest    # 757 assertions
-spid3r run tests/test_landlord.mt # 526 differential checks
+spid3r run tests/test_landlord.mt # 547 differential checks
 spid3r test                       # tree == VM == native on every example
-python tools/crosscheck_numpy.py  # 246 checks against real NumPy
+python tools/crosscheck_numpy.py  # 266 checks against real NumPy
 ```
 
 The statistics layer is one import away:
@@ -859,7 +859,7 @@ emits one Spid3r program that exercises the same inputs, runs it, and compares
 numerically with a per-case tolerance:
 
 ```bash
-python tools/crosscheck_numpy.py           # 246 checks
+python tools/crosscheck_numpy.py           # 266 checks
 python tools/crosscheck_numpy.py -v -k fft # just the FFT group, verbose
 ```
 

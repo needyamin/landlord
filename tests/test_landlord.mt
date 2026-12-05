@@ -850,6 +850,57 @@ fn main() {
     ll.savetxt("build/tmp/diff.txt", fg, "%.2f", ",");
     chk("loadtxt", string(ll.loadtxt("build/tmp/diff.txt", ",", 0, "float64").to_list()), "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]");
 
+    // ---- text IO width: loadtxt max_rows/comments, genfromtxt, fromfile ----
+    chk("loadtxt max_rows", string(ll.loadtxt("build/tmp/diff.txt", ",", 0, "float64", 1).to_list()), "[1.0, 2.0, 3.0]");
+    write_file("build/tmp/diff_comments.txt", "// note\n1 2\n3 4\n");
+    chk("loadtxt comments", string(ll.loadtxt("build/tmp/diff_comments.txt", null, 0, "float64", -1, "//").to_list()), "[[1.0, 2.0], [3.0, 4.0]]");
+    chk("genfromtxt basic", string(ll.genfromtxt("build/tmp/diff.txt", ",").to_list()), "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]");
+    write_file("build/tmp/diff_gft_head.txt", "A B\n1 2\n3 4\n5 6\n");
+    chk("genfromtxt skip header/footer", string(ll.genfromtxt("build/tmp/diff_gft_head.txt", null, 1, 1).to_list()), "[[1.0, 2.0], [3.0, 4.0]]");
+    write_file("build/tmp/diff_gft_miss.csv", "x,y\n1,2\nNA,4\n3,N/A\n,5\n4,nan\n");
+    chk("genfromtxt missing", string(ll.genfromtxt("build/tmp/diff_gft_miss.csv", ",", 1, 0, "#", list("NA", "N/A", ""), null, true).to_list()), "[[1.0, 2.0], [NaN, 4.0], [3.0, NaN], [NaN, 5.0], [4.0, NaN]]");
+    chk("genfromtxt filling", string(ll.genfromtxt("build/tmp/diff_gft_miss.csv", ",", 1, 0, "#", list("NA", "N/A", ""), -1.0, true).to_list()), "[[1.0, 2.0], [-1.0, 4.0], [3.0, -1.0], [-1.0, 5.0], [4.0, NaN]]");
+    write_file("build/tmp/diff_gft_ragged.txt", "1 2 3\n4 5\n6 7 8\n");
+    chk("genfromtxt invalid_raise false", string(ll.genfromtxt("build/tmp/diff_gft_ragged.txt", null, 0, 0, "#", null, null, false).to_list()), "[[1.0, 2.0, 3.0], [6.0, 7.0, 8.0]]");
+    chk("genfromtxt max_rows", string(ll.genfromtxt("build/tmp/diff.txt", ",", 0, 0, "#", null, null, true, 1).to_list()), "[1.0, 2.0, 3.0]");
+    chk("genfromtxt skiprows alias", string(ll.genfromtxt("build/tmp/diff_comments.txt", null, 0, 0, "#", null, null, true, -1, "float64", false, 1).to_list()), "[[1.0, 2.0], [3.0, 4.0]]");
+    chk("genfromtxt dtype", ll.dtype_of(ll.genfromtxt("build/tmp/diff.txt", ",", 0, 0, "#", null, null, true, -1, "int32")), "int32");
+    write_file("build/tmp/diff_gft_names.csv", "x,y\n1,2\n3,4\n");
+    let gft_frame = ll.genfromtxt("build/tmp/diff_gft_names.csv", ",", 0, 0, "#", null, null, true, -1, "float64", true);
+    chk("genfromtxt names", string(gft_frame.col_names) + string(gft_frame.col("y").to_list()), "[x, y][2.0, 4.0]");
+    // raw little-endian bytes: [1.0, 2.0, 3.0] as float64
+    write_bytes("build/tmp/diff_fromfile_f64.bin", hex_decode("000000000000f03f00000000000000400000000000000840"));
+    chk("fromfile float64", string(ll.fromfile("build/tmp/diff_fromfile_f64.bin").to_list()), "[1.0, 2.0, 3.0]");
+    // [1.5, 2.5] as float32; count stops after the first value
+    write_bytes("build/tmp/diff_fromfile_f32.bin", hex_decode("0000c03f00002040"));
+    chk("fromfile float32", string(ll.fromfile("build/tmp/diff_fromfile_f32.bin", "float32").to_list()), "[1.5, 2.5]");
+    chk("fromfile count", string(ll.fromfile("build/tmp/diff_fromfile_f32.bin", "float32", 1).to_list()), "[1.5]");
+    // [-1, 2] as int32; 1, 255, 128 as uint8; true, false, true as bool
+    write_bytes("build/tmp/diff_fromfile_i32.bin", hex_decode("ffffffff02000000"));
+    chk("fromfile int32", string(ll.fromfile("build/tmp/diff_fromfile_i32.bin", "int32").to_list()), "[-1, 2]");
+    write_bytes("build/tmp/diff_fromfile_u8.bin", hex_decode("01ff80"));
+    chk("fromfile uint8", string(ll.fromfile("build/tmp/diff_fromfile_u8.bin", "uint8").to_list()), "[1, 255, 128]");
+    write_bytes("build/tmp/diff_fromfile_bool.bin", hex_decode("010001"));
+    chk("fromfile bool", string(ll.fromfile("build/tmp/diff_fromfile_bool.bin", "bool").to_list()), "[true, false, true]");
+    write_file("build/tmp/diff_fromfile_text.txt", "1,2,3,4,5,6\n");
+    chk("fromfile text", string(ll.fromfile("build/tmp/diff_fromfile_text.txt", "float64", -1, ",").to_list()), "[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]");
+    chk("fromfile text count", string(ll.fromfile("build/tmp/diff_fromfile_text.txt", "float64", 4, ",").to_list()), "[1.0, 2.0, 3.0, 4.0]");
+    write_bytes("build/tmp/diff_fromfile_trunc.bin", hex_decode("010203"));
+    let trunc_threw = false;
+    try {
+        ll.fromfile("build/tmp/diff_fromfile_trunc.bin", "float64");
+    } catch (_e3) {
+        trunc_threw = true;
+    }
+    chk("fromfile truncated", trunc_threw, true);
+    let dtype_threw = false;
+    try {
+        ll.fromfile("build/tmp/diff_fromfile_f64.bin", "complex128");
+    } catch (_e4) {
+        dtype_threw = true;
+    }
+    chk("fromfile unsupported dtype", dtype_threw, true);
+
     println("RESULT " + string(passed) + " " + string(failed));
     if failed > 0 {
         throw "differential test failed: " + string(failed) + " checks";

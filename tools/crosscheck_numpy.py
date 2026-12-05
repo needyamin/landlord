@@ -83,6 +83,28 @@ def flat(a) -> np.ndarray:
     return np.asarray(a, dtype=float).ravel()
 
 
+def text_file(name: str, text: str) -> str:
+    """Write a text fixture under build/tmp and return its root-relative path.
+
+    File-based IO cases cannot be expressed as an inline Spid3r expression, so
+    the fixture is created here from the same NumPy-side data and referenced
+    by path in the generated program.
+    """
+    os.makedirs(GEN_DIR, exist_ok=True)
+    path = os.path.join(GEN_DIR, name)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return os.path.relpath(path, ROOT).replace("\\", "/")
+
+
+def binary_file(name: str, a) -> str:
+    """Write a raw little-endian fixture with numpy.ndarray.tofile()."""
+    os.makedirs(GEN_DIR, exist_ok=True)
+    path = os.path.join(GEN_DIR, name)
+    np.asarray(a).tofile(path)
+    return os.path.relpath(path, ROOT).replace("\\", "/")
+
+
 def cplx(z) -> np.ndarray:
     """Interleave a complex array as (re, im, re, im, ...), landlord's layout."""
     z = np.asarray(z)
@@ -664,6 +686,119 @@ def build_registry() -> Registry:
     }
     println("@@rng.mt19937_42 " + string(seq42));""",
         [("rng.mt19937_42", np.random.RandomState(42).random_sample(8), 0.0, 0.0)],
+    )
+
+    # --- file IO: fixtures written by numpy, read by Spid3r ----------------
+    # Inline expressions cannot create files, so each case writes a fixture
+    # from numpy (np.savetxt / ndarray.tofile) and passes its path to the
+    # generated Spid3r program. Expectations come from the matching numpy
+    # load call on the same bytes.
+    tab = rng.uniform(-2.0, 2.0, (4, 3))
+    load_path = os.path.join(GEN_DIR, "xc_loadtxt.csv")
+    np.savetxt(load_path, tab, delimiter=",", fmt="%.12g")
+    with open(load_path, encoding="utf-8") as fh:
+        load_body = fh.read()
+
+    p_load = text_file("xc_loadtxt.csv", "# head\n" + load_body)
+    reg.add("io.loadtxt_maxrows", f'll.loadtxt("{p_load}", ",", 0, "float64", 2)',
+            np.loadtxt(load_path, delimiter=",", comments="#", max_rows=2), rtol=0, atol=0)
+    p_custom = text_file("xc_loadtxt_custom.csv", "// note\n" + load_body)
+    reg.add("io.loadtxt_comments",
+            f'll.loadtxt("{p_custom}", ",", 0, "float64", -1, "//")',
+            np.loadtxt(os.path.join(GEN_DIR, "xc_loadtxt_custom.csv"),
+                       delimiter=",", comments="//"), rtol=0, atol=0)
+
+    ws_body = "\n".join(" ".join(f"{v:.12g}" for v in row) for row in tab) + "\n"
+    p_ws = text_file("xc_gft_ws.txt", ws_body)
+    reg.add("io.gft_whitespace", f'll.genfromtxt("{p_ws}")',
+            np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_ws.txt")))
+    p_head = text_file("xc_gft_header.csv", "alpha,beta,gamma\n" + load_body)
+    reg.add("io.gft_skip_header", f'll.genfromtxt("{p_head}", ",", 1)',
+            np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_header.csv"),
+                          delimiter=",", skip_header=1))
+    p_foot = text_file("xc_gft_footer.csv", load_body + "9,9,9\n")
+    reg.add("io.gft_skip_footer", f'll.genfromtxt("{p_foot}", ",", 0, 1)',
+            np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_footer.csv"),
+                          delimiter=",", skip_footer=1))
+    p_max = text_file("xc_gft_maxrows.csv", "alpha,beta,gamma\n" + load_body)
+    reg.add("io.gft_maxrows", f'll.genfromtxt("{p_max}", ",", 1, 0, "#", null, null, true, 2)',
+            np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_maxrows.csv"),
+                          delimiter=",", skip_header=1, max_rows=2))
+
+    miss_text = "a,b,c\n1,2,3\nNA,5,6\n7,N/A,8\n,10,11\n4,nan,5\n"
+    tokens = ("NA", "N/A", "", "nan")
+    p_miss = text_file("xc_gft_missing.csv", miss_text)
+    reg.add("io.gft_missing",
+            f'll.genfromtxt("{p_miss}", ",", 1, 0, "#", '
+            f'list("NA", "N/A", "", "nan"), null, true)',
+            np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_missing.csv"),
+                          delimiter=",", skip_header=1, missing_values=tokens))
+    reg.add("io.gft_filling",
+            f'll.genfromtxt("{p_miss}", ",", 1, 0, "#", '
+            f'list("NA", "N/A", "", "nan"), -1.0, true)',
+            np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_missing.csv"),
+                          delimiter=",", skip_header=1,
+                          missing_values=tokens, filling_values=-1.0))
+
+    p_rag = text_file("xc_gft_ragged.txt", "1 2 3\n4 5\n6 7 8\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        rag_want = np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_ragged.txt"),
+                                 invalid_raise=False)
+    reg.add("io.gft_invalid_skip",
+            f'll.genfromtxt("{p_rag}", null, 0, 0, "#", null, null, false)',
+            rag_want)
+
+    ints = np.arange(12, dtype=np.int32).reshape(4, 3)
+    p_int = text_file("xc_gft_dtype.txt",
+                      "\n".join(" ".join(str(int(v)) for v in row) for row in ints) + "\n")
+    reg.add("io.gft_dtype",
+            f'll.genfromtxt("{p_int}", null, 0, 0, "#", null, null, true, -1, "int32")',
+            np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_dtype.txt"), dtype=np.int32))
+
+    f64 = rng.uniform(-5.0, 5.0, 9)
+    p_f64 = binary_file("xc_fromfile_f64.bin", f64)
+    reg.add("io.fromfile_f64", f'll.fromfile("{p_f64}")',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_f64.bin"), dtype=np.float64))
+    f32 = f64[:7].astype(np.float32)
+    p_f32 = binary_file("xc_fromfile_f32.bin", f32)
+    reg.add("io.fromfile_f32_count", f'll.fromfile("{p_f32}", "float32", 4)',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_f32.bin"),
+                        dtype=np.float32, count=4))
+    i64 = np.array([-2**40, 0, 2**40], dtype=np.int64)
+    p_i64 = binary_file("xc_fromfile_i64.bin", i64)
+    reg.add("io.fromfile_i64", f'll.fromfile("{p_i64}", "int64")',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_i64.bin"), dtype=np.int64))
+    i32 = np.array([-2000000000, 7, 2000000000], dtype=np.int32)
+    p_i32 = binary_file("xc_fromfile_i32.bin", i32)
+    reg.add("io.fromfile_i32", f'll.fromfile("{p_i32}", "int32")',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_i32.bin"), dtype=np.int32))
+    u8 = np.arange(256, dtype=np.uint8)
+    p_u8 = binary_file("xc_fromfile_u8.bin", u8)
+    reg.add("io.fromfile_u8", f'll.fromfile("{p_u8}", "uint8")',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_u8.bin"), dtype=np.uint8))
+    b8 = np.array([True, False, True, True, False], dtype=np.bool_)
+    p_bool = binary_file("xc_fromfile_bool.bin", b8)
+    reg.add("io.fromfile_bool", f'll.astype(ll.fromfile("{p_bool}", "bool"), "int")',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_bool.bin"),
+                        dtype=np.bool_).astype(int))
+    p_txt = text_file("xc_fromfile_text.txt", "1,2,3,4,5,6\n")
+    reg.add("io.fromfile_text", f'll.fromfile("{p_txt}", "float64", -1, ",")',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_text.txt"), sep=","))
+    reg.add("io.fromfile_text_count", f'll.fromfile("{p_txt}", "float64", 4, ",")',
+            np.fromfile(os.path.join(GEN_DIR, "xc_fromfile_text.txt"), sep=",", count=4))
+
+    p_names = text_file("xc_gft_names.csv", "x,y\n1,2\n3,4\n5,6\n")
+    names_want = np.genfromtxt(os.path.join(GEN_DIR, "xc_gft_names.csv"),
+                               delimiter=",", names=True, dtype=float)
+    reg.block(
+        "gft_names",
+        '    let fr = ll.genfromtxt("' + p_names + '", ",", 0, 0, "#", '
+        'null, null, true, -1, "float64", true);\n'
+        '    println("@@io.gft_names_x " + string(fr.col("x").to_list()));\n'
+        '    println("@@io.gft_names_y " + string(fr.col("y").to_list()));',
+        [("io.gft_names_x", names_want["x"], 0, 0),
+         ("io.gft_names_y", names_want["y"], 0, 0)],
     )
 
     return reg

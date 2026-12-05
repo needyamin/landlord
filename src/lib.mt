@@ -2255,8 +2255,14 @@ public fn savez_compressed(path: string, arrays: map) {
 public fn load_npz(path: string) {
     return nio.load_npz(path);
 }
-public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: string = "float64") {
-    return nio.loadtxt(path, delimiter, skiprows, dtype);
+public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: string = "float64", max_rows: int = -1, comments: string = "#") {
+    return nio.loadtxt(path, delimiter, skiprows, dtype, max_rows, comments);
+}
+public fn genfromtxt(path: string, delimiter = null, skip_header: int = 0, skip_footer: int = 0, comments: string = "#", missing_values = null, filling_values = null, invalid_raise: bool = true, max_rows: int = -1, dtype: string = "float64", names: bool = false, skiprows = null) {
+    return nio.genfromtxt(path, delimiter, skip_header, skip_footer, comments, missing_values, filling_values, invalid_raise, max_rows, dtype, names, skiprows);
+}
+public fn fromfile(path, dtype = "float64", count = -1, sep = "") {
+    return nio.fromfile(path, dtype, count, sep);
 }
 public fn savetxt(path: string, a, fmt: string = "%.6f", delimiter: string = " ") {
     return nio.savetxt(path, a, fmt, delimiter);
