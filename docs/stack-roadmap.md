@@ -8,8 +8,8 @@
 | | landlord 0.5.0 | bhalu 0.3.1 |
 |---|---|---|
 | modules | 28 | 22 |
-| exports | 675 | 341 fns / 178 classes |
-| suites | 737 selftest · 409 differential · 11×3 engines · **136 vs real NumPy** | 22 suites |
+| exports | 675 | 346 fns / 178 classes |
+| suites | 737 selftest · 409 differential · 11×3 engines · **136 vs real NumPy** | 23 suites |
 | registry | 0.5.0 published (trust root healthy) | 0.3.1 published |
 
 The honest position: **semantically** close to NumPy/scikit-learn,
@@ -119,25 +119,29 @@ kernels, and add a real threading story. Without R6 this is **not attempted**
 
 ## Phase B — bhalu
 
-### B1 · DataFrame wiring (no runtime dependency — do this now)
+### B1 · DataFrame wiring — **done**
 
-landlord already ships a DataFrame engine; bhalu ignores it. Close the gap:
+landlord already ships a DataFrame engine; bhalu now consumes it.
 
-| id | item | effort |
-|---|---|---|
-| B1.1 | estimators accept a landlord `Frame` in `fit`/`transform`, not just `NDArray` | M |
-| B1.2 | `ColumnTransformer` selectors resolve by **name**, not position | S |
-| B1.3 | fitted models carry feature names; `feature_importance` and `permutation_importance` output named results by default | S |
-| B1.4 | `get_feature_names_out()` derives from the frame instead of being synthesised | S |
+| id | item | effort | status |
+|---|---|---|---|
+| B1.1 | estimators accept a landlord `Frame` in `fit`/`transform`, not just `NDArray` | M | **done** — `core.to_2d` builds the matrix from `col_names`, rejecting non-numeric columns by name |
+| B1.2 | `ColumnTransformer` selectors resolve by **name**, not position | S | **done** — a frame supplies the names, so `feature_names=` is optional |
+| B1.3 | fitted models carry feature names; `feature_importance` and `permutation_importance` output named results by default | S | **done** — `feature_names_in_` on every fitted estimator; an explicit argument still wins |
+| B1.4 | `get_feature_names_out()` derives from the frame instead of being synthesised | S | **done** — names flow into sub-transformers (and encoders), and `Pipeline.get_feature_names_out()` delegates to its last transformer step |
 
-This is the cheapest large ergonomics win in the whole plan.
+The structural detail: a `Pipeline` hands its **first** step the caller's object
+rather than the normalised matrix, which is what lets a `ColumnTransformer` at
+position 0 read a frame's column names.
+
+Coverage: `bhalu/tests/test_frame.mt`, `bhalu/examples/19_frame_pipeline.mt`.
 
 ### B2 · breadth and semantics gaps (no runtime dependency)
 
-| id | item | effort |
-|---|---|---|
-| B2.1 | multi-label metrics (`hamming_loss`, `f1` micro/macro/samples, label-ranking) | M |
-| B2.2 | `warm_start` for trees/forests/boosting | M |
+| id | item | effort | status |
+|---|---|---|---|
+| B2.1 | multi-label metrics (`hamming_loss`, `f1` micro/macro/samples, label-ranking) | M | **partial** — `hamming_loss` and micro/macro/weighted/samples PRF over indicator matrices; label-ranking losses still missing |
+| B2.2 | `warm_start` for trees/forests/boosting | M | **done** — forests, extra trees, gradient boosting and bagging extend a fit; `AdaBoost*` and `HistGradientBoosting*` still reset |
 | B2.3 | `sample_weight` audit — support it wherever it is statistically meaningful, and make `get_params()` tell the truth about which estimators have it | M |
 | B2.4 | tuned default hyper-parameters, backed by a benchmark suite rather than judgement | L |
 | B2.5 | ONNX/PMML export | L |
