@@ -5,12 +5,12 @@
 
 ## Snapshot
 
-| | landlord 0.5.0 | bhalu 0.3.1 |
+| | landlord 0.6.0 | bhalu 0.4.0 |
 |---|---|---|
 | modules | 28 | 22 |
-| exports | 675 | 346 fns / 178 classes |
+| exports | 683 | 346 fns / 178 classes |
 | suites | 757 selftest · 547 differential · 11×3 engines · **266 vs real NumPy** | 23 suites |
-| registry | 0.5.0 published (trust root healthy) | 0.3.1 published |
+| registry | 0.6.0 published (trust root healthy) | 0.4.0 published |
 
 The honest position: **semantically** close to NumPy/scikit-learn,
 **operationally** far from them. Every remaining gap below is either a

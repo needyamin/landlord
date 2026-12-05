@@ -993,8 +993,18 @@ landlord/
 
 ## Versioning
 
-`landlord 0.5.0` — requires **`spid3r >= 1.5.5`**.
+`landlord 0.6.0` — requires **`spid3r >= 1.5.5`**.
 
+- **0.6.0** — the L1 API-width batch. Four of these change what a call
+  *returns*, so they are the reason this is a minor bump rather than a patch:
+  `dot` now dispatches on ndim (the flattened scalar form lives on as `vdot`),
+  `cov`/`corrcoef` return matrices with `rowvar`/`bias`/`ddof`/weights, and
+  `percentile` takes a list of `q` with `axis` and `method`. The rest widens
+  without breaking: `tensordot` axis pairs, a real `einsum` engine (any operand
+  count, `...`, `optimize=`), every `norm` ord plus `axis`, `histogram` bin
+  strategies, set operations, float-step `arange` edges, `genfromtxt`/
+  `fromfile`, and NaN-safe reductions. Selftest 737 → 757, differential
+  409 → 547, NumPy-derived cross-check 136 → 266, facade 675 → 683.
 - **0.5.0** — NumPy-parity batch (roadmap phases 1 and 3–11): named dtypes
   with two's-complement casting, the remaining constructors, advanced indexing,
   ufunc methods, NaN-aware aggregations, the Generator API, linalg/FFT/poly

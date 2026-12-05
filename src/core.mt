@@ -16,7 +16,7 @@
 
 import "format" as fmt;
 
-public const LL_VERSION: string = "0.5.0";
+public const LL_VERSION: string = "0.6.0";
 public const PI: float = 3.14159265358979323846264338327950288;
 public const TAU: float = 6.28318530717958647692528676655900577;
 public const E: float = 2.71828182845904523536028747135266250;

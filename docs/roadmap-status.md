@@ -1,7 +1,7 @@
-# Roadmap completion status — landlord 0.5.0
+# Roadmap completion status — landlord 0.6.0
 
 Maps the 13-phase NumPy compatibility roadmap (`analysis/landlord_numpy_roadmap.csv`,
-profiled in `analysis/profile_summary.md`) to what actually ships in 0.5.0.
+profiled in `analysis/profile_summary.md`) to what actually ships in 0.6.0.
 The profiling artifacts are left untouched: they describe the pre-work state.
 
 Related: [`plan.html`](plan.html) is the interactive checklist (section 06 is
@@ -11,7 +11,7 @@ this batch), [`documents.html`](documents.html) is the generated API reference.
 implemented and honestly bounded by the runtime; 3 are structural work that the
 language cannot express yet (strided views, SIMD/threads, complex dtype).
 
-| Phase | Items | Status in 0.5.0 | Where |
+| Phase | Items | Status in 0.6.0 | Where |
 |---|---|---|---|
 | 1 Advanced data types | 8 | **done except complex** — int8–64, uint8–64, float16/32/64, wrapping astype, promote_types, casting modes | `core.mt` |
 | 2 Memory management | 9 | **blocked** — no views, strides or mmap in the runtime (LB-33) | — |
