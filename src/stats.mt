@@ -712,23 +712,16 @@ public fn digitize(a, edges) {
     let i = 0;
     while i < len(a.data) {
         let v = core.to_float_safe(a.data[i]);
-        let bin = -1;
+        // numpy.digitize(x, edges) is the count of edges <= x, i.e. exactly
+        // searchsorted(edges, x, side="right"). The previous 0-based bin
+        // index disagreed with numpy by one on every in-range value.
+        let bin = 0;
         let k = 0;
-        while k < ne - 1 {
-            if v >= e.data[k] {
-                if v < e.data[k + 1] {
-                    bin = k;
-                    break;
-                }
+        while k < ne {
+            if e.data[k] <= v {
+                bin += 1;
             }
             k += 1;
-        }
-        if bin < 0 {
-            if ne >= 1 {
-                if v == e.data[ne - 1] {
-                    bin = ne - 2;
-                }
-            }
         }
         data.push(bin);
         i += 1;

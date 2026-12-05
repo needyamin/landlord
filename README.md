@@ -32,7 +32,9 @@
 
 Everything is implemented in Spid3r itself on flat row-major storage, runs
 identically on the tree, VM and native (AOT) backends, and ships a built-in
-test suite: **737 self-test checks + 392 differential checks, all green**.
+test suite: **737 self-test checks + 409 differential checks, all green**,
+plus **119 checks against a real NumPy installation**
+(`tools/crosscheck_numpy.py`).
 
 ```
        _                       _      _
@@ -100,7 +102,7 @@ fn main() {
 }
 ```
 
-A single `import "landlord/lib" as ll;` re-exports the whole API (671
+A single `import "landlord/lib" as ll;` re-exports the whole API (675
 functions). For method-style code, import the class types directly:
 
 ```spid3r
@@ -116,8 +118,9 @@ without installation:
 spid3r run examples/quickstart.mt
 spid3r run src/cli.mt demo        # guided tour
 spid3r run src/cli.mt selftest    # 737 assertions
-spid3r run tests/test_landlord.mt # 392 differential checks
+spid3r run tests/test_landlord.mt # 409 differential checks
 spid3r test                       # tree == VM == native on every example
+python tools/crosscheck_numpy.py  # 119 checks against real NumPy
 ```
 
 The statistics layer is one import away:
@@ -844,6 +847,35 @@ Still out of reach, and why:
 | `PCG64` / `PCG64DXSM` / `Philox` | 128-bit state arithmetic; `PCG32` and `MT19937` ship instead |
 | SIMD, threads, vectorised kernels | no codegen hooks for it (LB-34) |
 
+### Cross-checking against NumPy
+
+The self-test and differential suites compare landlord to expectations written
+by hand. That catches regressions, but not a *shared* misconception: if a
+hand-written value was wrong, the check freezes the bug in place. `tools/crosscheck_numpy.py`
+closes that hole — it computes its expectations with a real NumPy install,
+emits one Spid3r program that exercises the same inputs, runs it, and compares
+numerically with a per-case tolerance:
+
+```bash
+python tools/crosscheck_numpy.py           # 119 checks
+python tools/crosscheck_numpy.py -v -k fft # just the FFT group, verbose
+```
+
+It earned its place on the first run. 0.5.0 shipped with five defects that all
+the hand-written checks had passed over:
+
+| defect | symptom |
+|---|---|
+| `fft_core` twiddle used `+sin` instead of `-sin` | `fft`/`ifft`/`fft2` returned the **conjugate** of the true transform for every even length ≥ 4; Bluestein masked it (conjugation is multiplicative), so only the pow-2 path was wrong |
+| `degrees`/`radians` conversion factors swapped | each returned the other's answer |
+| `modulo` used truncating `%` (C `fmod`) | disagreed with `numpy.mod` whenever operand signs differed |
+| `digitize` returned a 0-based bin index | off by one from NumPy on every in-range value |
+| `MT19937.random()` used one 32-bit draw | 32-bit mantissa instead of NumPy's 53-bit; also seeded via `SeedSequence` instead of `init_genrand`, so only seed 0 matched |
+
+The MT19937 case is the clearest illustration: the old expectation
+`[0.5488, 0.5928, 0.7152]` was recorded from the buggy code and asserted as
+"numpy parity". NumPy's real `random_sample(3)` is `[0.5488, 0.7152, 0.6028]`.
+
 ## Design notes
 
 * **Row-major flat storage.** Every array is one flat list plus a shape
@@ -960,8 +992,8 @@ landlord/
 - **0.5.0** — NumPy-parity batch (roadmap phases 1 and 3–11): named dtypes
   with two's-complement casting, the remaining constructors, advanced indexing,
   ufunc methods, NaN-aware aggregations, the Generator API, linalg/FFT/poly
-  extras and real `.npy`/`.npz` IO. Selftest 630 → 737, differential 337 → 392,
-  facade 569 → 671. `.npy` files written here load in numpy and vice versa.
+  extras and real `.npy`/`.npz` IO. Selftest 630 → 737, differential 337 → 409,
+  facade 569 → 675. `.npy` files written here load in numpy and vice versa.
 - **0.4.2** — metadata and docs only. The Spid3r floor is now `>= 1.5.5`:
   0.4.1's exact `is_array` depends on 1.5.5's `type_of(instance)` returning the
   class name, so on 1.5.4 it would reject every array. No code changed.

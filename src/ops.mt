@@ -264,7 +264,16 @@ fn mod_vals(x, y) {
             if y == 0 {
                 throw "modulo by zero";
             }
-            return x % y;
+            // numpy.mod is floor-based: the result carries the sign of the
+            // divisor, not of the dividend (that would be fmod). The runtime's
+            // `%` truncates, so shift the remainder into the divisor's half.
+            let r = x % y;
+            if r != 0 {
+                if (r < 0) != (y < 0) {
+                    r += y;
+                }
+            }
+            return r;
         }
     }
     let xf = core.to_float_safe(x);
@@ -272,7 +281,7 @@ fn mod_vals(x, y) {
     if yf == 0.0 {
         return nan();
     }
-    return xf % yf;
+    return xf - yf * mf.m_floor(xf / yf);
 }
 
 fn floordiv_vals(x, y) {
@@ -639,10 +648,12 @@ fn apply1(code: int, x, arg) {
         return mf.m_ln(f + 1.0);
     }
     if code == 29 {
-        return core.to_float_safe(x) * (core.PI / 180.0);
+        // U_RAD2DEG
+        return core.to_float_safe(x) * (180.0 / core.PI);
     }
     if code == 30 {
-        return core.to_float_safe(x) * (180.0 / core.PI);
+        // U_DEG2RAD
+        return core.to_float_safe(x) * (core.PI / 180.0);
     }
     if code == 31 {
         let f = core.to_float_safe(x);

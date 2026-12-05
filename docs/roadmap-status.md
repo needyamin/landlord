@@ -19,18 +19,18 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 | 4 Advanced indexing | 11 | **done** — take/put_along_axis, ix_, choose_index, extract, place, putmask, broadcast_arrays, block, column_stack, h/v/dsplit | `advanced.mt` |
 | 5 Ufuncs | 12 | **partial** — frexp, ldexp, modf, divmod, fmax, fmin, reduce/accumulate/outer/at; `out=` and `where=` still impossible without operator dispatch (LB-32) | `ufunc.mt` |
 | 6 Reductions & statistics | 10 | **done** — nanquantile, nancumsum/prod, average(weights), histogram, histogramdd, searchsorted, ediff1d, trapezoid | `aggx.mt` |
-| 7 Random | 10 | **partial** — SeedSequence, PCG32, MT19937 (numpy-identical), Generator with 14 methods; PCG64/PCG64DXSM/Philox need a 128-bit state the runtime lacks | `random.mt` |
+| 7 Random | 10 | **partial** — SeedSequence, PCG32, MT19937 (bit-identical to numpy `RandomState`, verified by `tools/crosscheck_numpy.py`), Generator with 14 methods; PCG64/PCG64DXSM/Philox need a 128-bit state the runtime lacks | `random.mt` |
 | 8 Linear algebra | 14 | **done** — inner, vdot, multi_dot, general einsum (any operand count), einsum_path, batched matmul (already present) | `linalgx.mt` |
 | 9 FFT | 10 | **done** — fftn/ifftn/rfftn/irfftn, hfft/ihfft, fftfreq/rfftfreq, axis selection, arbitrary lengths (already present) | `fftx.mt` |
 | 10 Polynomials | 8 | **done** — polyadd/sub/mul/div/pow, polycompanion, polyfromroots, polytrim, deriv/integ | `poly.mt` |
 | 11 I/O | 10 | **done** — byte-exact .npy and .npz, loadtxt/savetxt, n-D and all integer/float dtypes | `npyio.mt` |
 | 12 Performance | 10 | **partial** — no SIMD or threads (runtime); benchmark and chunking already present | `cli.mt bench` |
-| 13 Compatibility & validation | 10 | **partial** — differential suite 337 → 392 checks, dtype/casting parity verified against numpy; no automated numpy-vs-landlord harness | `tests/` |
+| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 409 checks, plus `tools/crosscheck_numpy.py`: 119 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
 
 ## Verified against numpy
 
-- `MT19937(0).random(3)` = `[0.5488, 0.5928, 0.7152]` — identical to
-  `numpy.random.RandomState(0)`.
+- `MT19937(seed).random()` — the raw 32-bit stream and the 53-bit doubles are
+  bit-identical to `numpy.random.RandomState(seed)` for seeds 0 and 42.
 - `.npy` files written here load in numpy (float64/32, int8–64, uint8–64, bool,
   rank 1–3) and numpy-written files load here; `.npz` archives interoperate both
   ways.
@@ -55,8 +55,26 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 | metric | before | after |
 |---|---|---|
 | modules | 19 | 28 |
-| facade exports | 569 | 671 |
-| public functions | 600 | 696 |
+| facade exports | 569 | 675 |
+| public functions | 600 | 700 |
 | self-test checks | 630 | 737 |
-| differential checks | 337 | 392 |
+| differential checks | 337 | 409 |
 | examples × 3 engines | 10 | 11 |
+
+## Defects found by the NumPy cross-check
+
+`tools/crosscheck_numpy.py` compares landlord against a real NumPy install
+instead of against hand-written constants. Its first run found five defects
+that every existing check had passed over -- each one is now covered by a
+regression assertion:
+
+| defect | effect | fix |
+|---|---|---|
+| `fft_core` twiddle used `+sin` instead of `-sin` | `fft`/`ifft`/`fft2`/`ifft2` returned the conjugate of the true transform for even n >= 4. Bluestein (non-pow-2) cancelled the error because conjugation is multiplicative, so only the radix-2 path was wrong and the n=5 spot checks passed. | sign of the twiddle imaginary part |
+| `degrees` / `radians` factors swapped | `degrees(x)` returned radians and vice versa | swapped the two conversion constants' bodies |
+| `modulo` used truncating `%` | disagreed with `numpy.mod` for opposite-sign operands (C `fmod` vs floor) | floor-based `x - y*floor(x/y)`; int path shifted into the divisor's half |
+| `digitize` returned a 0-based bin | off by one from NumPy for every in-range value, `-1` for underflow | count of `edges <= x`, i.e. `searchsorted(..., side="right")` |
+| `MT19937.random()` used one 32-bit draw, seeded through `SeedSequence` | 32-bit mantissa instead of NumPy's 53-bit; only seed 0 matched NumPy's stream | two-draw `random_double`; `init_genrand` seeding |
+
+`irfft`, `ifft2`, `rfft2` and `irfft2` were also missing (only their forward
+counterparts existed) and are now exported, bringing the facade to 675.

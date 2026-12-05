@@ -1695,7 +1695,7 @@ fn test_numpy_surface() {
     check_eq("default_rng reproducible", ll.default_rng(42).random(list(3)).str(), ll.default_rng(42).random(list(3)).str());
     check_eq("integers in range", rng.integers(0, 10, list(1)).data[0] < 10, "true");
     let legacy = ll.legacy_rng(0);
-    check_eq("MT19937 matches numpy", legacy.random(list(3)).str(), "[0.5488, 0.5928, 0.7152]");
+    check_eq("MT19937 matches numpy", legacy.random(list(3)).str(), "[0.5488, 0.7152, 0.6028]");
     check_eq("permutation sorted", string(ll.sort(rng.permutation(5), false).to_list()), "[0, 1, 2, 3, 4]");
     let drawn = rng.choice(ll.array(list(10, 20, 30), null), list(3), false, null);
     check_eq("choice without replacement", string(len(drawn.to_list())), "3");

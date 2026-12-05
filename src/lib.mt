@@ -2135,6 +2135,18 @@ public fn rfftn(a, axes = null) {
 public fn irfftn(c, s = null, axes = null) {
     return fx.irfftn(c, s, axes);
 }
+public fn irfft(c, n = null) {
+    return fx.irfft(c, n);
+}
+public fn ifft2(c) {
+    return fx.ifft2(c);
+}
+public fn rfft2(a) {
+    return fx.rfft2(a);
+}
+public fn irfft2(c, s = null) {
+    return fx.irfft2(c, s);
+}
 public fn hfft(a, n = null) {
     return fx.hfft(a, n);
 }

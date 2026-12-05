@@ -292,6 +292,11 @@ public fn irfftn(c, s = null, axes = null) {
             if conj {
                 m = -m;
             }
+            // the Nyquist bin of an even-length real signal must be real;
+            // numpy silently drops any imaginary part there
+            if full_n % 2 == 0 and k == full_n / 2 {
+                m = 0.0;
+            }
             re.push(r);
             im.push(m);
             k += 1;
@@ -318,6 +323,50 @@ public fn irfftn(c, s = null, axes = null) {
         i += 1;
     }
     return new NDArray(shape, data, "float", "float64");
+}
+
+/// Inverse real FFT of a 1-D half spectrum (numpy irfft).
+///
+/// `c` is a (m, 2) complex array; the result has `n` real samples, defaulting
+/// to `2 * (m - 1)` as numpy does.
+public fn irfft(c, n = null) {
+    core.check_array_pub("irfft", c);
+    if len(c.shape) != 2 or c.shape[1] != 2 {
+        throw "irfft: input must be a (m, 2) complex array";
+    }
+    let s = null;
+    if n != null {
+        s = list(n);
+    }
+    return irfftn(c, s, null);
+}
+
+/// Inverse 2-D transform (numpy ifft2); input is a (rows, cols, 2) array.
+public fn ifft2(c) {
+    core.check_array_pub("ifft2", c);
+    if len(c.shape) != 3 or c.shape[2] != 2 {
+        throw "ifft2: input must be a (rows, cols, 2) complex array";
+    }
+    return ifftn(c, null);
+}
+
+/// 2-D transform of a real array (numpy rfft2): full FFT down the columns,
+/// real FFT along the last axis. Output shape is (rows, cols/2 + 1, 2).
+public fn rfft2(a) {
+    core.check_array_pub("rfft2", a);
+    if len(a.shape) != 2 {
+        throw "rfft2: requires a 2-D array";
+    }
+    return rfftn(a, null);
+}
+
+/// Inverse of `rfft2` (numpy irfft2); `s` optionally gives the full shape.
+public fn irfft2(c, s = null) {
+    core.check_array_pub("irfft2", c);
+    if len(c.shape) != 3 or c.shape[2] != 2 {
+        throw "irfft2: input must be a (rows, cols, 2) complex array";
+    }
+    return irfftn(c, s, null);
 }
 
 /// FFT of a Hermitian (real-spectrum) signal (numpy hfft).

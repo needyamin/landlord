@@ -150,8 +150,18 @@ public class MT19937 {
     public let index: int;
 
     fn new(seed = null) {
-        let words = SeedSequence(seed, 1);
-        let s = words[0];
+        // numpy's RandomState(seed) calls init_genrand(seed), which uses the
+        // seed itself as state[0] -- it does NOT hash it. SeedSequence is a
+        // different (newer) algorithm, so using it here made the whole stream
+        // diverge from numpy for every seed except 0 (where the hash of 0 is 0).
+        let s = 0;
+        if seed == null {
+            s = bit_and(SeedSequence(null, 1)[0], 4294967295);
+        } elif type_of(seed) == "int" {
+            s = bit_and(seed, 4294967295);
+        } else {
+            s = bit_and(SeedSequence(seed, 1)[0], 4294967295);
+        }
         let state = list();
         state.push(s);
         let i = 1;
@@ -205,9 +215,13 @@ public class MT19937 {
         return bit_or(shl(hi_signed, 32), lo);
     }
 
-    /// Uniform float in [0, 1).
+    /// Uniform float in [0, 1), built exactly like numpy's random_double:
+    /// two 32-bit draws give 53 bits of mantissa. A single draw (u32 / 2**32)
+    /// only fills 32 bits, so the low digits disagreed with numpy.
     public fn random(self) -> float {
-        return float(self.next_u32()) / 4294967296.0;
+        let a = shr(self.next_u32(), 5);
+        let b = shr(self.next_u32(), 6);
+        return (float(a) * 67108864.0 + float(b)) / 9007199254740992.0;
     }
 }
 

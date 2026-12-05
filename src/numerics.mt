@@ -216,7 +216,7 @@ fn fft_core(re: list, im: list, inverse: bool) {
             let k = 0;
             while k < half {
                 let wr = mf.m_cos(ang * float(k));
-                let wi = mf.m_sin(ang * float(k));
+                let wi = -mf.m_sin(ang * float(k));
                 let a_idx = step_i + k;
                 let b_idx = a_idx + half;
                 let xr = re[b_idx] * wr - im[b_idx] * wi;

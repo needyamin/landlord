@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""tools/crosscheck_numpy.py — differential test of landlord against real NumPy.
+
+The in-language `selftest` and `tests/test_landlord.mt` check landlord against
+values that were themselves written by hand. That catches regressions but not
+a *shared* misconception: if a hand-written expectation was wrong, the check
+freezes the bug in place. (The FFT twiddle sign bug in 0.5.0 is exactly that
+class of defect -- every hand-written check passed while `fft` returned the
+conjugate of the true transform for every even length >= 4.)
+
+This tool closes that hole. It computes expectations with a real NumPy
+installation, emits one Spid3r program that exercises the same inputs, runs it,
+and compares numerically with a per-case tolerance. Nothing is hard-coded on
+the landlord side, so a wrong answer cannot be self-consistent.
+
+Usage:
+    python tools/crosscheck_numpy.py              # run everything
+    python tools/crosscheck_numpy.py -v           # per-case detail
+    python tools/crosscheck_numpy.py -k fft       # only labels containing "fft"
+    python tools/crosscheck_numpy.py --keep       # keep the generated .mt file
+
+Exit code is 0 only when every case passes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GEN_DIR = os.path.join(ROOT, "build", "tmp")
+GEN_FILE = os.path.join(GEN_DIR, "crosscheck.mt")
+
+# Default tolerances. float64 arithmetic differs from NumPy's SIMD/SIMD-ordered
+# kernels, so exact equality is not a meaningful target; 1e-9 relative is far
+# tighter than any real disagreement (the bugs this tool exists to find are
+# order-1 or sign errors, not last-bit noise).
+RTOL = 1e-9
+ATOL = 1e-12
+
+
+# ---------------------------------------------------------------------------
+# Spid3r literal emission
+# ---------------------------------------------------------------------------
+
+def num_lit(v) -> str:
+    """Render a Python scalar as a Spid3r literal."""
+    if isinstance(v, (bool, np.bool_)):
+        return "true" if bool(v) else "false"
+    if isinstance(v, (int, np.integer)):
+        return str(int(v))
+    f = float(v)
+    if np.isnan(f):
+        return "nan()"
+    if np.isinf(f):
+        return "inf()" if f > 0 else "-inf()"
+    return repr(f)
+
+
+def arr_lit(a) -> str:
+    """Render a NumPy array as a nested `list(...)` expression."""
+    a = np.asarray(a)
+    if a.ndim == 0:
+        return num_lit(a.item())
+    return "list(" + ", ".join(arr_lit(x) for x in a) + ")"
+
+
+def arr_expr(a, dtype: str | None = None) -> str:
+    """A Spid3r expression that builds the given array."""
+    base = f"ll.array({arr_lit(a)}, null)"
+    if dtype is None:
+        return base
+    return f'll.astype({base}, "{dtype}")'
+
+
+def flat(a) -> np.ndarray:
+    return np.asarray(a, dtype=float).ravel()
+
+
+def cplx(z) -> np.ndarray:
+    """Interleave a complex array as (re, im, re, im, ...), landlord's layout."""
+    z = np.asarray(z)
+    return np.stack([z.real, z.imag], axis=-1).ravel()
+
+
+def cplx_arr(z) -> np.ndarray:
+    """Shape a complex array as `z.shape + (2,)` for feeding back into landlord."""
+    z = np.asarray(z)
+    return np.stack([z.real, z.imag], axis=-1)
+
+
+def companion(coeffs) -> np.ndarray:
+    """numpy.polycompanion, reimplemented (numpy 2.x dropped the poly1d helpers).
+
+    The last column is the reversed, negated tail of the coefficient list:
+    for p(x) = a_n x^n + ... + a_0 it is -[a_0, a_1, ..., a_{n-1}] / a_n.
+    """
+    c = np.asarray(coeffs, dtype=float)
+    nz = np.nonzero(c)[0]
+    c = c[nz[0]:] if nz.size else c
+    n = len(c) - 1
+    out = np.zeros((n, n))
+    out[:, -1] = -c[:0:-1] / c[0]
+    if n > 1:
+        out[np.arange(1, n), np.arange(n - 1)] = 1.0
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Case registry
+# ---------------------------------------------------------------------------
+
+class Registry:
+    def __init__(self) -> None:
+        self.cases: list[dict] = []
+        self.blocks: list[tuple[str, str, list[tuple[str, np.ndarray, float, float]]]] = []
+
+    def add(self, label: str, expr: str, want, kind: str = "array",
+            rtol: float = RTOL, atol: float = ATOL, unordered: bool = False) -> None:
+        self.cases.append({
+            "label": label, "expr": expr, "want": flat(want),
+            "kind": kind, "rtol": rtol, "atol": atol, "unordered": unordered,
+        })
+
+    def block(self, name: str, code: str,
+              expect: list[tuple[str, np.ndarray, float, float]]) -> None:
+        """A hand-written Spid3r block that prints several @@label lines."""
+        self.blocks.append((name, code, expect))
+
+
+def build_registry() -> Registry:
+    reg = Registry()
+    rng = np.random.default_rng(20261205)
+
+    # --- shared inputs -----------------------------------------------------
+    A = rng.uniform(-3.0, 3.0, 7)          # general 1-D
+    B = rng.uniform(-3.0, 3.0, 7)          # general 1-D, second operand
+    P = rng.uniform(0.5, 3.0, 7)           # strictly positive
+    M = rng.uniform(-3.0, 3.0, (3, 4))     # 2-D
+    N = rng.uniform(-3.0, 3.0, (3, 4))     # 2-D, second operand
+    S = rng.uniform(-3.0, 3.0, (4, 3))     # 2-D, matmul rhs
+
+    a, b, p = arr_expr(A), arr_expr(B), arr_expr(P)
+    m, n, s = arr_expr(M), arr_expr(N), arr_expr(S)
+
+    # --- elementwise binary ------------------------------------------------
+    binary = [
+        ("add", "ll.add", np.add),
+        ("subtract", "ll.subtract", np.subtract),
+        ("multiply", "ll.multiply", np.multiply),
+        ("divide", "ll.divide", np.divide),
+        ("modulo", "ll.modulo", np.mod),
+        ("maximum", "ll.maximum", np.maximum),
+        ("minimum", "ll.minimum", np.minimum),
+        ("fmax", "ll.fmax", np.fmax),
+        ("fmin", "ll.fmin", np.fmin),
+        ("hypot", "ll.hypot", np.hypot),
+        ("arctan2", "ll.arctan2", np.arctan2),
+    ]
+    for label, fn, npfn in binary:
+        reg.add(f"elem.{label}", f"{fn}({a}, {b})", npfn(A, B))
+
+    reg.add("elem.power", f"ll.power({p}, {arr_expr(np.full(7, 1.5))})", np.power(P, 1.5))
+
+    # --- elementwise unary -------------------------------------------------
+    unary = [
+        ("sqrt", "ll.sqrt", np.sqrt, P),
+        ("exp", "ll.exp", np.exp, A / 3.0),
+        ("log", "ll.log", np.log, P),
+        ("sin", "ll.sin", np.sin, A),
+        ("cos", "ll.cos", np.cos, A),
+        ("tan", "ll.tan", np.tan, A / 4.0),
+        ("arctan", "ll.arctan", np.arctan, A),
+        ("sinh", "ll.sinh", np.sinh, A),
+        ("cosh", "ll.cosh", np.cosh, A),
+        ("tanh", "ll.tanh", np.tanh, A),
+        ("abs", "ll.abs", np.abs, A),
+        ("sign", "ll.sign", np.sign, A),
+        ("floor", "ll.floor", np.floor, A),
+        ("ceil", "ll.ceil", np.ceil, A),
+        ("square", "ll.square", np.square, A),
+        ("reciprocal", "ll.reciprocal", np.reciprocal, P),
+        ("degrees", "ll.degrees", np.degrees, A),
+        ("radians", "ll.radians", np.radians, A),
+        ("expm1", "ll.expm1", np.expm1, A / 5.0),
+        ("log1p", "ll.log1p", np.log1p, P / 5.0),
+        ("cbrt", "ll.cbrt", np.cbrt, A),
+    ]
+    for label, fn, npfn, src in unary:
+        reg.add(f"elem.{label}", f"{fn}({arr_expr(src)})", npfn(src))
+
+    reg.add("elem.round", f"ll.round({a}, 2)", np.round(A, 2))
+    reg.add("elem.clip", f"ll.clip({a}, -1.0, 1.0)", np.clip(A, -1.0, 1.0))
+
+    # --- reductions --------------------------------------------------------
+    reg.add("red.sum", f"ll.sum({a})", np.sum(A), kind="scalar")
+    reg.add("red.prod", f"ll.prod({arr_expr(A / 4.0)})", np.prod(A / 4.0), kind="scalar")
+    reg.add("red.mean", f"ll.mean({a})", np.mean(A), kind="scalar")
+    reg.add("red.std", f"ll.std({a}, 0, null, false)", np.std(A, ddof=0), kind="scalar")
+    reg.add("red.std_ddof1", f"ll.std({a}, 1, null, false)", np.std(A, ddof=1), kind="scalar")
+    reg.add("red.var", f"ll.var({a}, 0, null, false)", np.var(A, ddof=0), kind="scalar")
+    reg.add("red.min", f"ll.min({a})", np.min(A), kind="scalar")
+    reg.add("red.max", f"ll.max({a})", np.max(A), kind="scalar")
+    reg.add("red.argmin", f"ll.argmin({a})", np.argmin(A), kind="scalar")
+    reg.add("red.argmax", f"ll.argmax({a})", np.argmax(A), kind="scalar")
+    reg.add("red.median", f"ll.median({a})", np.median(A), kind="scalar")
+    reg.add("red.percentile", f"ll.percentile({a}, 37.5)", np.percentile(A, 37.5), kind="scalar")
+    reg.add("red.quantile", f"ll.quantile({a}, 0.375)", np.quantile(A, 0.375), kind="scalar")
+    reg.add("red.ptp", f"ll.ptp({a})", np.ptp(A), kind="scalar")
+    reg.add("red.cumsum", f"ll.cumsum({a})", np.cumsum(A))
+    reg.add("red.cumprod", f"ll.cumprod({arr_expr(A / 4.0)})", np.cumprod(A / 4.0))
+
+    reg.add("red.sum_axis0", f"ll.sum({m}, 0, false)", np.sum(M, axis=0))
+    reg.add("red.sum_axis1", f"ll.sum({m}, 1, false)", np.sum(M, axis=1))
+    reg.add("red.mean_axis0", f"ll.mean({m}, 0, false)", np.mean(M, axis=0))
+    reg.add("red.max_axis1", f"ll.max({m}, 1, false)", np.max(M, axis=1))
+    reg.add("red.cumsum_axis1", f"ll.cumsum({m}, 1)", np.cumsum(M, axis=1))
+
+    # --- linalg ------------------------------------------------------------
+    # landlord's dot() flattens both operands and returns a scalar.
+    reg.add("la.dot", f"ll.dot({a}, {b})", np.dot(A, B), kind="scalar")
+    reg.add("la.matmul", f"ll.matmul({m}, {s})", M @ S)
+    reg.add("la.inner", f"ll.inner({a}, {b})", np.inner(A, B), kind="scalar")
+    reg.add("la.vdot", f"ll.vdot({a}, {b})", np.vdot(A, B), kind="scalar")
+    reg.add("la.outer", f"ll.outer({a}, {b})", np.outer(A, B))
+    reg.add("la.tensordot", f"ll.tensordot({m}, {s}, 1)", np.tensordot(M, S, axes=1))
+    reg.add("la.einsum", f'll.einsum("ij,jk->ik", list({m}, {s}))', np.einsum("ij,jk->ik", M, S))
+    reg.add("la.einsum_diag", f'll.einsum("ii->i", list({arr_expr(M @ M.T)}))',
+            np.einsum("ii->i", M @ M.T))
+
+    sq = M @ M.T + np.eye(3) * 3.0
+    reg.add("la.det", f"ll.det({arr_expr(sq)})", np.linalg.det(sq), kind="scalar", rtol=1e-9)
+    reg.add("la.inv", f"ll.inv({arr_expr(sq)})", np.linalg.inv(sq), rtol=1e-8)
+    reg.add("la.solve", f"ll.solve({arr_expr(sq)}, {arr_expr(sq[:, 0])})",
+            np.linalg.solve(sq, sq[:, 0]), rtol=1e-8)
+    reg.add("la.norm", f"ll.norm({arr_expr(sq)}, null)", np.linalg.norm(sq), kind="scalar")
+    reg.add("la.trace", f"ll.trace({arr_expr(sq)})", np.trace(sq), kind="scalar")
+    reg.add("la.matrix_rank", f"ll.matrix_rank({arr_expr(sq)})",
+            np.linalg.matrix_rank(sq), kind="scalar")
+
+    # --- fft (the group that found the twiddle bug) ------------------------
+    x4 = rng.uniform(-2.0, 2.0, 4)
+    x8 = rng.uniform(-2.0, 2.0, 8)
+    x5 = rng.uniform(-2.0, 2.0, 5)
+    g2 = rng.uniform(-2.0, 2.0, (2, 2))
+    c3 = rng.uniform(-2.0, 2.0, (2, 3))
+
+    reg.add("fft.fft4", f"ll.fft({arr_expr(x4)})", cplx(np.fft.fft(x4)))
+    reg.add("fft.fft8", f"ll.fft({arr_expr(x8)})", cplx(np.fft.fft(x8)))
+    reg.add("fft.ifft4", f"ll.ifft({arr_expr(cplx_arr(np.fft.fft(x4)))})",
+            cplx(np.fft.ifft(np.fft.fft(x4))))
+    reg.add("fft.rfft4", f"ll.rfft({arr_expr(x4)})", cplx(np.fft.rfft(x4)))
+    reg.add("fft.rfft5", f"ll.rfft({arr_expr(x5)})", cplx(np.fft.rfft(x5)))
+    reg.add("fft.irfft4", f"ll.irfft({arr_expr(cplx_arr(np.fft.rfft(x4)))})",
+            np.fft.irfft(np.fft.rfft(x4)))
+    reg.add("fft.irfft5", f"ll.irfft({arr_expr(cplx_arr(np.fft.rfft(x5)))})",
+            np.fft.irfft(np.fft.rfft(x5)))
+    reg.add("fft.fft2", f"ll.fft2({arr_expr(g2)})", cplx(np.fft.fft2(g2)))
+    reg.add("fft.ifft2", f"ll.ifft2({arr_expr(cplx_arr(np.fft.fft2(g2)))})",
+            cplx(np.fft.ifft2(np.fft.fft2(g2))))
+    reg.add("fft.rfft2", f"ll.rfft2({arr_expr(g2)})", cplx(np.fft.rfft2(g2)))
+    reg.add("fft.irfft2", f"ll.irfft2({arr_expr(cplx_arr(np.fft.rfft2(g2)))})",
+            np.fft.irfft2(np.fft.rfft2(g2)))
+    reg.add("fft.fftn", f"ll.fftn({arr_expr(c3)})", cplx(np.fft.fftn(c3)))
+    reg.add("fft.ifftn", f"ll.ifftn({arr_expr(cplx_arr(np.fft.fftn(c3)))})",
+            cplx(np.fft.ifftn(np.fft.fftn(c3))))
+    reg.add("fft.rfftn", f"ll.rfftn({arr_expr(c3)})", cplx(np.fft.rfftn(c3)))
+    reg.add("fft.irfftn", f"ll.irfftn({arr_expr(cplx_arr(np.fft.rfftn(c3)))})",
+            np.fft.irfftn(np.fft.rfftn(c3)))
+    reg.add("fft.hfft", f"ll.hfft({arr_expr(x5)})", np.fft.hfft(x5))
+    reg.add("fft.ihfft", f"ll.ihfft({arr_expr(x5)})", cplx(np.fft.ihfft(x5)))
+    reg.add("fft.fftfreq", "ll.fftfreq(5, 1.0)", np.fft.fftfreq(5, 1.0))
+    reg.add("fft.rfftfreq", "ll.rfftfreq(8, 0.5)", np.fft.rfftfreq(8, 0.5))
+    reg.add("fft.fftshift", f"ll.fftshift({arr_expr(np.fft.fftfreq(6))}, 0)",
+            np.fft.fftshift(np.fft.fftfreq(6)))
+    reg.add("fft.ifftshift", f"ll.ifftshift({arr_expr(np.fft.fftshift(np.fft.fftfreq(6)))}, 0)",
+            np.fft.ifftshift(np.fft.fftshift(np.fft.fftfreq(6))))
+
+    # --- polynomials -------------------------------------------------------
+    pc = np.array([1.0, 0.0, -1.0])       # x^2 - 1
+    qc = np.array([1.0, 1.0])             # x + 1
+    xs = np.array([-2.0, -0.5, 0.0, 0.5, 2.0])
+    ys = np.polyval(pc, xs)
+
+    reg.add("poly.polyval", f"ll.polyval({arr_expr(pc)}, {arr_expr(xs)})", np.polyval(pc, xs))
+    reg.add("poly.polyadd", f"ll.polyadd({arr_expr(pc)}, {arr_expr(qc)})", np.polyadd(pc, qc))
+    reg.add("poly.polysub", f"ll.polysub({arr_expr(pc)}, {arr_expr(qc)})", np.polysub(pc, qc))
+    reg.add("poly.polymul", f"ll.polymul({arr_expr(pc)}, {arr_expr(qc)})", np.polymul(pc, qc))
+    reg.add("poly.polyder", f"ll.polyder({arr_expr(pc)})", np.polyder(pc))
+    reg.add("poly.polyint", f"ll.polyint({arr_expr(pc)}, 0.0)", np.polyint(pc))
+    reg.add("poly.polyfit", f"ll.polyfit({arr_expr(xs)}, {arr_expr(ys)}, 2)",
+            np.polyfit(xs, ys, 2), rtol=1e-8)
+    reg.add("poly.polyroots", f"ll.polyroots({arr_expr(np.array([1.0, -3.0, 2.0]))})",
+            np.roots([1.0, -3.0, 2.0]).real, unordered=True)
+    reg.add("poly.polycompanion", f"ll.polycompanion({arr_expr(pc)})", companion(pc))
+
+    # polydiv returns a map, so it needs a block.
+    qd, rd = np.polydiv(pc, qc)
+    reg.block(
+        "polydiv",
+        f"""    let pdv = ll.polydiv({arr_expr(pc)}, {arr_expr(qc)});
+    println("@@poly.div_q " + string(ll.flatten(pdv["quotient"]).to_list()));
+    println("@@poly.div_r " + string(ll.flatten(pdv["remainder"]).to_list()));""",
+        [("poly.div_q", qd, RTOL, ATOL), ("poly.div_r", rd, RTOL, ATOL)],
+    )
+
+    # --- statistics --------------------------------------------------------
+    reg.add("stat.cov", f"ll.cov({a}, {b})", np.cov(A, B)[0, 1], kind="scalar", rtol=1e-9)
+    reg.add("stat.corrcoef", f"ll.corrcoef({a}, {b})", np.corrcoef(A, B)[0, 1],
+            kind="scalar", rtol=1e-9)
+    reg.add("stat.average", f"ll.average({a}, null, null, false)", np.average(A),
+            kind="scalar")
+    w = rng.uniform(0.5, 2.0, 7)
+    reg.add("stat.average_w", f"ll.average({a}, {arr_expr(w)}, null, false)",
+            np.average(A, weights=w), kind="scalar")
+    reg.add("stat.trapezoid", f"ll.trapezoid({a})", np.trapezoid(A), kind="scalar")
+    reg.add("stat.ediff1d", f"ll.ediff1d({a})", np.ediff1d(A))
+
+    ints = np.array([0, 3, 3, 1, 7, 2, 2, 0], dtype=int)
+    reg.add("stat.bincount", f"ll.bincount({arr_expr(ints, 'int64')}, 0)",
+            np.bincount(ints), rtol=0, atol=0)
+    edges = np.array([-3.0, -1.0, 0.0, 1.0, 3.0])
+    reg.add("stat.digitize", f"ll.digitize({a}, {arr_expr(edges)})",
+            np.digitize(A, edges), rtol=0, atol=0)
+    srt = np.sort(A)
+    reg.add("stat.searchsorted", f"ll.searchsorted({arr_expr(srt)}, {arr_expr(B)})",
+            np.searchsorted(srt, B), rtol=0, atol=0)
+
+    hc, he = np.histogram(A, bins=5)
+    reg.block(
+        "histogram",
+        f"""    let hst = ll.histogram({a}, 5, null, false, null);
+    println("@@stat.hist " + string(ll.flatten(hst["hist"]).to_list()));
+    println("@@stat.hist_edges " + string(ll.flatten(hst["edges"]).to_list()));""",
+        [("stat.hist", hc, 0.0, 1e-9), ("stat.hist_edges", he, 1e-9, 1e-9)],
+    )
+
+    # --- dtype casts -------------------------------------------------------
+    raw = np.array([0, 1, 127, 128, 200, 255], dtype=int)
+    reg.add("dtype.uint8_wrap", f'll.astype({arr_expr(raw, "int64")}, "uint8")',
+            (raw % 256).astype(float), rtol=0, atol=0)
+    reg.add("dtype.int8_wrap", f'll.astype({arr_expr(raw, "int64")}, "int8")',
+            (((raw + 128) % 256) - 128).astype(float), rtol=0, atol=0)
+    reg.add("dtype.float32", f'll.astype({a}, "float32")', A.astype(np.float32).astype(float),
+            rtol=1e-7)
+    reg.add("dtype.float16", f'll.astype({a}, "float16")', A.astype(np.float16).astype(float),
+            rtol=1e-2)
+
+    # --- RNG: MT19937 must be bit-identical to numpy's RandomState ---------
+    reg.block(
+        "mt19937",
+        """    let mt = gen.MT19937(0);
+    let seq = list();
+    let i = 0;
+    while i < 8 {
+        seq.push(mt.random());
+        i += 1;
+    }
+    println("@@rng.mt19937 " + string(seq));""",
+        [("rng.mt19937", np.random.RandomState(0).random_sample(8), 0.0, 0.0)],
+    )
+    reg.block(
+        "mt19937_seed42",
+        """    let mt42 = gen.MT19937(42);
+    let seq42 = list();
+    let j = 0;
+    while j < 8 {
+        seq42.push(mt42.random());
+        j += 1;
+    }
+    println("@@rng.mt19937_42 " + string(seq42));""",
+        [("rng.mt19937_42", np.random.RandomState(42).random_sample(8), 0.0, 0.0)],
+    )
+
+    return reg
+
+
+# ---------------------------------------------------------------------------
+# Emit, run, compare
+# ---------------------------------------------------------------------------
+
+HEADER = """// AUTO-GENERATED by tools/crosscheck_numpy.py -- do not edit by hand.
+// Expectations come from a real NumPy installation; see the tool's docstring.
+import "src/lib" as ll;
+import "src/random" as gen;
+
+fn main() {
+"""
+
+
+def build_source(reg: Registry) -> str:
+    out = [HEADER]
+    for c in reg.cases:
+        if c["kind"] == "scalar":
+            body = c["expr"]
+        else:
+            body = f"ll.flatten({c['expr']}).to_list()"
+        out.append(f'    println("@@{c["label"]} " + string({body}));\n')
+    for _name, code, _expect in reg.blocks:
+        out.append(code + "\n")
+    out.append("}\n")
+    return "".join(out)
+
+
+NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def parse_payload(text: str) -> np.ndarray:
+    """Pull every number out of a printed list/scalar."""
+    vals = [float(x) for x in NUM_RE.findall(text)]
+    return np.asarray(vals, dtype=float)
+
+
+def compare(got: np.ndarray, want: np.ndarray, rtol: float, atol: float,
+            unordered: bool = False):
+    want = np.asarray(want, dtype=float).ravel()
+    if got.size != want.size:
+        return False, f"size {got.size} != {want.size}"
+    if unordered:
+        # e.g. polynomial roots: the set is specified, the order is not
+        got, want = np.sort(got), np.sort(want)
+    nan_want = np.isnan(want)
+    if nan_want.any():
+        if not np.isnan(got[nan_want]).all():
+            return False, "expected NaN"
+        keep = ~nan_want
+        got, want = got[keep], want[keep]
+        if got.size == 0:
+            return True, "all NaN"
+    diff = np.abs(got - want)
+    tol = atol + rtol * np.abs(want)
+    bad = diff > tol
+    if bad.any():
+        i = int(np.argmax(diff - tol))
+        return False, f"[{i}] got {got[i]:.12g} want {want[i]:.12g} |d|={diff[i]:.3g}"
+    worst = float(np.max(diff / np.maximum(np.abs(want), 1e-300))) if got.size else 0.0
+    return True, f"max rel {worst:.2e}"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Cross-check landlord against NumPy.")
+    ap.add_argument("-v", "--verbose", action="store_true", help="print every case")
+    ap.add_argument("-k", "--filter", default=None, help="only labels containing this")
+    ap.add_argument("--keep", action="store_true", help="keep the generated .mt file")
+    args = ap.parse_args()
+
+    reg = build_registry()
+
+    if args.filter:
+        needle = args.filter
+        reg.cases = [c for c in reg.cases if needle in c["label"]]
+        reg.blocks = [
+            (name, code, [e for e in expect if needle in e[0]] or expect)
+            for name, code, expect in reg.blocks
+            if needle in name or any(needle in e[0] for e in expect)
+        ]
+
+    os.makedirs(GEN_DIR, exist_ok=True)
+    src = build_source(reg)
+    with open(GEN_FILE, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(src)
+
+    proc = subprocess.run(
+        ["spid3r", "run", os.path.relpath(GEN_FILE, ROOT)],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        print("spid3r run failed:\n" + (proc.stderr or proc.stdout), file=sys.stderr)
+        return 2
+
+    seen: dict[str, np.ndarray] = {}
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("@@"):
+            continue
+        label, _, payload = line[2:].partition(" ")
+        seen[label] = parse_payload(payload)
+
+    expected: list[tuple[str, np.ndarray, float, float, bool]] = [
+        (c["label"], c["want"], c["rtol"], c["atol"], c["unordered"])
+        for c in reg.cases
+    ]
+    for _name, _code, expect in reg.blocks:
+        for label, want, rtol, atol in expect:
+            expected.append((label, want, rtol, atol, False))
+
+    passed = failed = 0
+    failures: list[str] = []
+    for label, want, rtol, atol, unordered in expected:
+        if label not in seen:
+            failed += 1
+            failures.append(f"{label}: no output")
+            continue
+        ok, detail = compare(seen[label], want, rtol, atol, unordered)
+        if ok:
+            passed += 1
+            if args.verbose:
+                print(f"  ok   {label:<24} {detail}")
+        else:
+            failed += 1
+            failures.append(f"{label}: {detail}")
+
+    for f in failures:
+        print(f"FAIL {f}")
+
+    if not args.keep:
+        try:
+            os.remove(GEN_FILE)
+        except OSError:
+            pass
+
+    total = passed + failed
+    print(f"\ncrosscheck vs numpy {np.__version__}: {passed}/{total} passed, {failed} failed")
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

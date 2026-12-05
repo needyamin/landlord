@@ -449,8 +449,28 @@ fn main() {
     chk("batched matmul", ll.shape_str(ll.matmul(bm2, bm2).shape), "(2, 2, 2)");
     chk("einsum", string(ll.einsum("ij->ji", list(ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null))).to_list()), "[[1.0, 3.0], [2.0, 4.0]]");
     let fx2 = ll.array(list(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), null);
-    chk("fft any len", string(ll.get2(ll.fft_any_len(fx2), 0, 0)), "21.0");
+    close("fft any len", ll.get2(ll.fft_any_len(fx2), 0, 0), 21.0);
     close("fft bin1", ll.get2(ll.fft_any_len(fx2), 1, 1), 5.196152422706632);
+
+    // ---- fft sign convention (regression: fft_core used to conjugate) ----
+    // For a real input X[n-k] = conj(X[k]), so a conjugated transform shows up
+    // as a flipped imaginary part at bin 1. These four values pin the sign.
+    let f4 = ll.fft(ll.array(list(1.0, 2.0, 3.0, 4.0), null));
+    close("fft4 re1", ll.get2(f4, 1, 0), -2.0);
+    close("fft4 im1", ll.get2(f4, 1, 1), 2.0);
+    close("fft4 re3", ll.get2(f4, 3, 0), -2.0);
+    close("fft4 im3", ll.get2(f4, 3, 1), -2.0);
+    let f8 = ll.fft(ll.array(list(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0), null));
+    close("fft8 im1", ll.get2(f8, 1, 1), 9.65685424949238);
+    close("fft8 im7", ll.get2(f8, 7, 1), -9.65685424949238);
+    // round trip through every inverse
+    let rt4 = ll.array(list(1.0, 2.0, 3.0, 4.0), null);
+    close("ifft(fft)", ll.get2(ll.ifft(ll.fft(rt4)), 2, 0), 3.0);
+    close("irfft(rfft)", ll.irfft(ll.rfft(rt4)).data[2], 3.0);
+    let g2 = ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null);
+    close("fft2 re1", ll.fft2(g2).data[4], -4.0);
+    close("ifft2(fft2)", ll.ifft2(ll.fft2(g2)).data[4], 3.0);
+    close("irfft2(rfft2)", ll.irfft2(ll.rfft2(g2)).data[1], 2.0);
 
     // ---- distributions (pdf/pmf/quantile) ----
     close("t_pdf", ll.t_pdf(0.0, 10.0), 0.3891084);
@@ -615,7 +635,7 @@ fn main() {
     // ---- Generator ----
     let grng = ll.default_rng(42);
     chk("default_rng", grng.random(list(2)).str(), "[0.0784, 0.6485]");
-    chk("MT19937 numpy parity", ll.legacy_rng(0).random(list(2)).str(), "[0.5488, 0.5928]");
+    chk("MT19937 numpy parity", ll.legacy_rng(0).random(list(2)).str(), "[0.5488, 0.7152]");
     chk("permutation sorted", string(ll.sort(grng.permutation(4), false).to_list()), "[0, 1, 2, 3]");
     chk("mvnormal shape", ll.shape_str(grng.multivariate_normal(list(0.0, 0.0), list(list(1.0, 0.0), list(0.0, 1.0)), 3).shape), "(3, 2)");
 
@@ -634,6 +654,18 @@ fn main() {
     chk("polyadd", string(ll.polyadd(pp, ll.array(list(1.0, 1.0), null)).to_list()), "[1.0, 1.0, 0.0]");
     chk("polymul", string(ll.polymul(pp, ll.array(list(1.0, 1.0), null)).to_list()), "[1.0, 1.0, -1.0, -1.0]");
     chk("polycompanion", string(ll.polycompanion(pp).to_list()), "[[0.0, 1.0], [1.0, 0.0]]");
+
+    // ---- parity fixes found by tools/crosscheck_numpy.py ----
+    // degrees/radians had their conversion factors swapped, so each returned
+    // the other's answer.
+    chk("degrees", string(ll.degrees(ll.array(list(0.0, 1.5707963267948966), null)).to_list()), "[0.0, 90.0]");
+    chk("radians", string(ll.radians(ll.array(list(0.0, 180.0), null)).to_list()), "[0.0, 3.141592653589793]");
+    // numpy.mod is floor-based (sign of the divisor), not C fmod.
+    chk("modulo int neg", ll.modulo(-7, 3).data[0], 2);
+    chk("modulo int neg2", ll.modulo(7, -3).data[0], -2);
+    chk("modulo float neg", ll.modulo(-1.5, 1.0).data[0], 0.5);
+    // numpy.digitize returns the count of edges <= x (0 for underflow).
+    chk("digitize", string(ll.digitize(ll.array(list(-2.5, 0.5, 3.0), null), ll.array(list(-3.0, -1.0, 0.0, 1.0, 3.0), null)).to_list()), "[1, 3, 5]");
 
     // ---- npy io ----
     try {
