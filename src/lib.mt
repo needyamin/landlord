@@ -500,6 +500,21 @@ public fn unique_with_counts(a) {
 public fn unique(a, axis = null) {
     return manip.unique(a, axis);
 }
+public fn in1d(a, b, invert = false) {
+    return manip.in1d(a, b, invert);
+}
+public fn intersect1d(a, b, assume_unique = false) {
+    return manip.intersect1d(a, b, assume_unique);
+}
+public fn union1d(a, b) {
+    return manip.union1d(a, b);
+}
+public fn setdiff1d(a, b, assume_unique = false) {
+    return manip.setdiff1d(a, b, assume_unique);
+}
+public fn setxor1d(a, b, assume_unique = false) {
+    return manip.setxor1d(a, b, assume_unique);
+}
 public fn apply_along_axis(a, fn_1, axis = null) {
     return manip.apply_along_axis(a, fn_1, axis);
 }
@@ -2053,6 +2068,9 @@ public fn average(a, weights = null, axis = null, returned: bool = false) {
 }
 public fn histogram(a, bins = 10, bin_range = null, density: bool = false, weights = null) {
     return agg.histogram(a, bins, bin_range, density, weights);
+}
+public fn histogram_bin_edges(a, bins = 10, bin_range = null, weights = null) {
+    return agg.histogram_bin_edges(a, bins, bin_range, weights);
 }
 public fn histogramdd(points, bins = 4) {
     return agg.histogramdd(points, bins);

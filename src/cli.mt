@@ -1682,6 +1682,30 @@ fn test_numpy_surface() {
     let h = ll.histogram(ll.array(list(1.0, 2.0, 2.0, 3.0, 5.0), null), 4, list(1.0, 5.0), false, null);
     check_eq("histogram counts", string(h["hist"].to_list()), "[1.0, 2.0, 1.0, 1.0]");
     check_eq("histogram edges", string(h["edges"].to_list()), "[1.0, 2.0, 3.0, 4.0, 5.0]");
+
+    // ---- set operations & bin strategies ----
+    let sets_a = ll.array(list(3, 1, 2, 2, 5), null);
+    let sets_b = ll.array(list(2, 4, 3, 8), null);
+    check_eq("intersect1d", ll.intersect1d(sets_a, sets_b, false).str(), "[2, 3]");
+    check_eq("intersect1d assume_unique", ll.intersect1d(sets_a, sets_b, true).str(), "[2, 2, 3]");
+    check_eq("union1d", ll.union1d(sets_a, sets_b).str(), "[1, 2, 3, 4, 5, 8]");
+    check_eq("setdiff1d", ll.setdiff1d(sets_a, sets_b, false).str(), "[1, 5]");
+    check_eq("setdiff1d unsorted au", ll.setdiff1d(sets_a, sets_b, true).str(), "[1, 5]");
+    check_eq("setxor1d", ll.setxor1d(sets_a, sets_b, false).str(), "[1, 4, 5, 8]");
+    check_eq("in1d", ll.in1d(sets_a, sets_b, false).str(), "[true, false, true, true, false]");
+    check_eq("in1d invert", ll.in1d(sets_a, sets_b, true).str(), "[false, true, false, false, true]");
+    check_eq("in1d empty test", ll.in1d(sets_a, ll.array(list(), null), false).str(), "[false, false, false, false, false]");
+    check_eq("arange float len", ll.arange(0.3, 0.9, 0.1).size(), "7");
+    check_close("arange float last", ll.get1(ll.arange(0.3, 0.9, 0.1), 6), 0.9);
+    check_eq("arange float back empty", ll.arange(1.0, 5.0, -0.5).size(), "0");
+    check_eq("linspace num1 noend", ll.linspace(3.0, 9.0, 1, false).str(), "[3.0]");
+    check_eq("linspace num0", ll.linspace(0.0, 1.0, 0, true).size(), "0");
+    check_eq("linspace pinned stop", ll.linspace(0.1, 0.9, 3, true).str(), "[0.1, 0.5, 0.9]");
+    check_eq("histogram_bin_edges int", ll.histogram_bin_edges(ll.array(list(1.0, 2.0, 3.0), null), 2, list(1.0, 3.0), null).str(), "[1.0, 2.0, 3.0]");
+    check_eq("histogram_bin_edges sturges", ll.histogram_bin_edges(ll.array(list(1.0, 2.0, 3.0, 4.0), null), "sturges", null, null).size(), "4");
+    check_eq("histogram_bin_edges fd const", ll.histogram_bin_edges(ll.array(list(2.0, 2.0, 2.0), null), "fd", null, null).size(), "2");
+    check_eq("histogram sturges counts", string(ll.histogram(ll.array(list(1.0, 2.0, 3.0, 4.0), null), "sturges", null, false, null)["hist"].to_list()), "[1.0, 1.0, 2.0]");
+    check_eq("histogram fd range", string(ll.histogram(ll.array(list(0.5, 1.5, 2.5), null), "fd", list(0.0, 3.0), false, null)["hist"].to_list()), "[1.0, 1.0, 1.0]");
     let hd = ll.histogramdd(ll.array(list(list(0.1, 0.1), list(0.9, 0.9), list(0.5, 0.5)), null), 2);
     check_eq("histogramdd shape", ll.shape_str(hd["hist"].shape), "(2, 2)");
     check_eq("searchsorted", string(ll.searchsorted(ll.array(list(1.0, 3.0, 5.0), null), list(0.0, 3.0, 6.0), "left").to_list()), "[0, 1, 3]");

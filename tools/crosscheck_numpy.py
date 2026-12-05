@@ -146,6 +146,11 @@ def build_registry() -> Registry:
     N = rng.uniform(-3.0, 3.0, (3, 4))     # 2-D, second operand
     S = rng.uniform(-3.0, 3.0, (4, 3))     # 2-D, matmul rhs
 
+    VN = np.array([np.nan, np.nan, 1.0, np.nan])
+    NAN_ARR = arr_expr(VN)   # shared by the NaN-ordering cases below
+    BN = np.array([np.nan, 1.0])
+    NAN_B = arr_expr(BN)
+
     a, b, p = arr_expr(A), arr_expr(B), arr_expr(P)
     m, n, s = arr_expr(M), arr_expr(N), arr_expr(S)
 
@@ -221,6 +226,40 @@ def build_registry() -> Registry:
     reg.add("red.mean_axis0", f"ll.mean({m}, 0, false)", np.mean(M, axis=0))
     reg.add("red.max_axis1", f"ll.max({m}, 1, false)", np.max(M, axis=1))
     reg.add("red.cumsum_axis1", f"ll.cumsum({m}, 1)", np.cumsum(M, axis=1))
+
+    # --- arange / linspace edge semantics (roadmap L1.10) -------------------
+    # The float-step arange length rule (ceil((stop-start)/step) + element
+    # i = start + i*step) and linspace's pinned endpoint are compared
+    # bit-exactly against NumPy; accumulation-based step walks diverge here.
+    reg.add("crt.arange_int", "ll.arange(0, 6, 2)", np.arange(0, 6, 2), rtol=0, atol=0)
+    reg.add("crt.arange_int_neg", "ll.arange(5, 0, -2)", np.arange(5, 0, -2), rtol=0, atol=0)
+    reg.add("crt.arange_float_step", "ll.arange(0.3, 0.9, 0.1)",
+            np.arange(0.3, 0.9, 0.1), rtol=0, atol=0)
+    # regression: pre-fix accumulation returned 11 samples here, numpy 10
+    reg.add("crt.arange_float_drift", "ll.arange(2.88, 3.38, 0.05)",
+            np.arange(2.88, 3.38, 0.05), rtol=0, atol=0)
+    reg.add("crt.arange_float_tiny", "ll.arange(0, 1, 0.1)",
+            np.arange(0, 1, 0.1), rtol=0, atol=0)
+    reg.add("crt.arange_float_neg", "ll.arange(1.0, 0.0, -0.3)",
+            np.arange(1.0, 0.0, -0.3), rtol=0, atol=0)
+    reg.add("crt.arange_mixed", "ll.arange(0, 5, 0.5)",
+            np.arange(0, 5, 0.5), rtol=0, atol=0)
+    reg.add("crt.arange_empty_back", "ll.arange(1.0, 5.0, -0.5)",
+            np.arange(1.0, 5.0, -0.5), rtol=0, atol=0)
+    reg.add("crt.arange_empty_eq", "ll.arange(2.0, 2.0, 0.25)",
+            np.arange(2.0, 2.0, 0.25), rtol=0, atol=0)
+    reg.add("crt.linspace_endpoint", "ll.linspace(0.1, 0.9, 3, true)",
+            np.linspace(0.1, 0.9, 3), rtol=0, atol=0)
+    reg.add("crt.linspace_last_exact", "ll.linspace(0.1, 0.7, 10, true)",
+            np.linspace(0.1, 0.7, 10), rtol=0, atol=0)
+    reg.add("crt.linspace_noend", "ll.linspace(0.0, 10.0, 5, false)",
+            np.linspace(0.0, 10.0, 5, endpoint=False), rtol=0, atol=0)
+    reg.add("crt.linspace_num1", "ll.linspace(3.0, 9.0, 1, true)",
+            np.linspace(3.0, 9.0, 1), rtol=0, atol=0)
+    reg.add("crt.linspace_num1_noend", "ll.linspace(3.0, 9.0, 1, false)",
+            np.linspace(3.0, 9.0, 1, endpoint=False), rtol=0, atol=0)
+    reg.add("crt.linspace_num0", "ll.linspace(0.0, 1.0, 0, true)",
+            np.linspace(0.0, 1.0, 0), rtol=0, atol=0)
 
     # --- linalg ------------------------------------------------------------
     # landlord's dot() flattens both operands and returns a scalar.
@@ -341,6 +380,72 @@ def build_registry() -> Registry:
         [("stat.hist", hc, 0.0, 1e-9), ("stat.hist_edges", he, 1e-9, 1e-9)],
     )
 
+    # --- histogram bin strategies (roadmap L1.7) ----------------------------
+    # Every string strategy accepted by histogram / histogram_bin_edges is
+    # checked against numpy's own estimator, including the range-truncation
+    # rule (numpy restricts the data to `range` before estimating the width).
+    HS = rng.uniform(-2.0, 4.0, 23)
+    hs = arr_expr(HS)
+    for strat in ["auto", "fd", "sturges", "scott", "sqrt", "doane", "rice"]:
+        reg.add(f"hist.edges_{strat}", f'll.histogram_bin_edges({hs}, "{strat}", null, null)',
+                np.histogram_bin_edges(HS, bins=strat))
+    reg.add("hist.edges_int_range", f"ll.histogram_bin_edges({hs}, 4, list(-2.0, 3.5), null)",
+            np.histogram_bin_edges(HS, bins=4, range=(-2.0, 3.5)))
+    reg.add("hist.edges_fd_range", f'll.histogram_bin_edges({hs}, "fd", list(0.0, 3.0), null)',
+            np.histogram_bin_edges(HS, bins="fd", range=(0.0, 3.0)))
+    sc, se = np.histogram(HS, bins="scott")
+    reg.block(
+        "hist_str_bins",
+        f"""    let hsb = ll.histogram({hs}, "scott", null, false, null);
+    println("@@hist.str_counts " + string(ll.flatten(hsb["hist"]).to_list()));
+    println("@@hist.str_edges " + string(ll.flatten(hsb["edges"]).to_list()));""",
+        [("hist.str_counts", sc, 0.0, 1e-9), ("hist.str_edges", se, 1e-9, 1e-9)],
+    )
+
+    # --- set operations (roadmap L1.9) ---------------------------------------
+    # Duplicate-free expectations and duplicate-carrying assume_unique=True
+    # variants are both pinned. in1d returns booleans, so the masks are cast
+    # to int for the string round-trip.
+    SA = np.array([3.0, 1.0, 2.0, 2.0, 5.0])
+    SB = np.array([2.0, 4.0, 3.0, 8.0])
+    sa, sb = arr_expr(SA), arr_expr(SB)
+    m2 = arr_expr(np.array([[1.0, 2.0], [3.0, 4.0]]))
+    empty = arr_expr(np.array([]))
+    reg.add("set.intersect", f"ll.intersect1d({sa}, {sb}, false)",
+            np.intersect1d(SA, SB), rtol=0, atol=0)
+    reg.add("set.intersect_au", f"ll.intersect1d({sa}, {sb}, true)",
+            np.intersect1d(SA, SB, assume_unique=True), rtol=0, atol=0)
+    reg.add("set.intersect_empty", f"ll.intersect1d({sa}, {empty}, false)",
+            np.intersect1d(SA, []), rtol=0, atol=0)
+    reg.add("set.union", f"ll.union1d({sa}, {sb})", np.union1d(SA, SB), rtol=0, atol=0)
+    reg.add("set.union_empty", f"ll.union1d({empty}, {empty})", np.union1d([], []),
+            rtol=0, atol=0)
+    reg.add("set.diff", f"ll.setdiff1d({sa}, {sb}, false)",
+            np.setdiff1d(SA, SB), rtol=0, atol=0)
+    reg.add("set.diff_au", f"ll.setdiff1d({sa}, {sb}, true)",
+            np.setdiff1d(SA, SB, assume_unique=True), rtol=0, atol=0)
+    reg.add("set.diff_empty_b", f"ll.setdiff1d({sa}, {empty}, false)",
+            np.setdiff1d(SA, []), rtol=0, atol=0)
+    reg.add("set.xor", f"ll.setxor1d({sa}, {sb}, false)",
+            np.setxor1d(SA, SB), rtol=0, atol=0)
+    reg.add("set.xor_au", f"ll.setxor1d({sa}, {sb}, true)",
+            np.setxor1d(SA, SB, assume_unique=True), rtol=0, atol=0)
+    M2 = np.array([[1.0, 2.0], [3.0, 4.0]])
+    reg.block(
+        "in1d",
+        f"""    let mask = ll.in1d({sa}, {sb}, false);
+    println("@@set.in1d " + string(ll.astype(mask, "int").to_list()));
+    println("@@set.in1d_invert " + string(ll.astype(ll.in1d({sa}, {sb}, true), "int").to_list()));
+    println("@@set.in1d_2d " + string(ll.astype(ll.in1d({m2}, {sb}, false), "int").to_list()));
+    println("@@set.in1d_empty " + string(ll.astype(ll.in1d({sa}, {empty}, false), "int").to_list()));""",
+        [
+            ("set.in1d", np.isin(SA, SB).astype(int), 0.0, 0.0),
+            ("set.in1d_invert", np.isin(SA, SB, invert=True).astype(int), 0.0, 0.0),
+            ("set.in1d_2d", np.isin(M2, SB).astype(int), 0.0, 0.0),
+            ("set.in1d_empty", np.isin(SA, []).astype(int), 0.0, 0.0),
+        ],
+    )
+
     # --- NaN-aware reductions (missing data) -------------------------------
     # Every nan* entry point was previously fed only clean data, so the
     # NaN-skipping paths were never exercised. Splice two holes into a copy of
@@ -385,6 +490,15 @@ def build_registry() -> Registry:
         warnings.simplefilter("ignore", RuntimeWarning)
         reg.add("nan.sum_all", f"ll.nansum({nz_lit})", np.nansum(nz), kind="scalar")
         reg.add("nan.mean_all", f"ll.nanmean({nz_lit})", np.nanmean(nz), kind="scalar")
+
+    # --- NaN ordering (the sort comparator once threw on NaN) ---------------
+    reg.add("nan.unique", "ll.unique(" + NAN_ARR + ").unwrap()", np.unique(VN))
+    reg.add("nan.sort", "ll.sort(" + NAN_ARR + ")", np.sort(VN))
+    reg.add("nan.argsort", "ll.argsort(" + NAN_ARR + ")", np.argsort(VN), rtol=0, atol=0)
+    reg.add("nan.in1d", "ll.astype(ll.in1d(" + NAN_ARR + ", " + NAN_ARR + "), \"int\")", np.isin(VN, VN), rtol=0, atol=0)
+    reg.add("nan.intersect", "ll.intersect1d(" + NAN_ARR + ", " + NAN_B + ")", np.intersect1d(VN, BN))
+    reg.add("nan.union", "ll.union1d(" + NAN_ARR + ", " + NAN_B + ")", np.union1d(VN, BN))
+    reg.add("nan.setdiff", "ll.setdiff1d(" + NAN_ARR + ", " + NAN_B + ")", np.setdiff1d(VN, BN))
 
     # --- dtype casts -------------------------------------------------------
     raw = np.array([0, 1, 127, 128, 200, 255], dtype=int)

@@ -437,7 +437,9 @@ public fn eye(n: int, m) {
 }
 
 /// Half-open range [start, stop) with a step. All-int inputs yield an int
-/// array; any float input yields a float array.
+/// array; any float input yields a float array. The float path follows numpy:
+/// the length is ceil((stop - start) / step) and element i is start + i*step,
+/// so rounding of the step never shifts the endpoint semantics.
 public fn arange(start, stop, step) {
     let s = step;
     if s == null {
@@ -448,17 +450,41 @@ public fn arange(start, stop, step) {
     }
     let all_int = type_of(start) == "int" and type_of(stop) == "int" and type_of(s) == "int";
     let data = list();
-    if s > 0 {
-        let v = start;
-        while v < stop {
-            data.push(v);
-            v += s;
+    if all_int {
+        // exact integer arithmetic: accumulation and ceil agree
+        if s > 0 {
+            let v = start;
+            while v < stop {
+                data.push(v);
+                v += s;
+            }
+        } else {
+            let v = start;
+            while v > stop {
+                data.push(v);
+                v += s;
+            }
         }
     } else {
-        let v = start;
-        while v > stop {
-            data.push(v);
-            v += s;
+        // numpy float semantics, matching its arange fill loop bit for bit:
+        // the length is ceil((stop - start) / step) using the original step,
+        // element 1 is start + step, and elements i >= 2 are
+        // start + i*delta where delta = (start + step) - start (the
+        // reconstructed spacing numpy derives from its first two samples)
+        let sf = float(s);
+        let v0 = float(start);
+        let n = int(ceil((float(stop) - v0) / sf));
+        if n > 0 {
+            data.push(v0);
+        }
+        if n > 1 {
+            data.push(v0 + sf);
+        }
+        let delta = (v0 + sf) - v0;
+        let i = 2;
+        while i < n {
+            data.push(v0 + float(i) * delta);
+            i += 1;
         }
     }
     let dt = "float";
@@ -490,7 +516,13 @@ public fn linspace(start: float, stop: float, num: int, endpoint: bool = true) {
     }
     let i = 0;
     while i < num {
-        data.push(start + step * float(i));
+        if endpoint and i == num - 1 {
+            // numpy pins the final sample to `stop` exactly, avoiding the
+            // last-ulp drift of start + step*(num-1)
+            data.push(stop);
+        } else {
+            data.push(start + step * float(i));
+        }
         i += 1;
     }
     return new NDArray(list(num), data, "float");

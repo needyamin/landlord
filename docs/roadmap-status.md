@@ -18,14 +18,14 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 | 3 Array creation | 9 | **done** — empty, identity, diagflat, tri, triu/tril_indices, indices, fromfunction, fromiter, frombuffer, geomspace | `creation.mt` |
 | 4 Advanced indexing | 11 | **done** — take/put_along_axis, ix_, choose_index, extract, place, putmask, broadcast_arrays, block, column_stack, h/v/dsplit | `advanced.mt` |
 | 5 Ufuncs | 12 | **partial** — frexp, ldexp, modf, divmod, fmax, fmin, reduce/accumulate/outer/at; `out=` and `where=` still impossible without operator dispatch (LB-32) | `ufunc.mt` |
-| 6 Reductions & statistics | 10 | **done** — nanquantile, nancumsum/prod, average(weights), histogram, histogramdd, searchsorted, ediff1d, trapezoid | `aggx.mt` |
+| 6 Reductions & statistics | 10 | **done** — nanquantile, nancumsum/prod, average(weights), histogram (now also with `bins="auto"/"fd"/"sturges"/"scott"/"sqrt"/"doane"/"rice"`), histogram_bin_edges, histogramdd, searchsorted, ediff1d, trapezoid | `aggx.mt` |
 | 7 Random | 10 | **partial** — SeedSequence, PCG32, MT19937 (bit-identical to numpy `RandomState`, verified by `tools/crosscheck_numpy.py`), Generator with 14 methods; PCG64/PCG64DXSM/Philox need a 128-bit state the runtime lacks | `random.mt` |
 | 8 Linear algebra | 14 | **done** — inner, vdot, multi_dot, general einsum (any operand count), einsum_path, batched matmul (already present) | `linalgx.mt` |
 | 9 FFT | 10 | **done** — fftn/ifftn/rfftn/irfftn, hfft/ihfft, fftfreq/rfftfreq, axis selection, arbitrary lengths (already present) | `fftx.mt` |
 | 10 Polynomials | 8 | **done** — polyadd/sub/mul/div/pow, polycompanion, polyfromroots, polytrim, deriv/integ | `poly.mt` |
 | 11 I/O | 10 | **done** — byte-exact .npy and .npz, loadtxt/savetxt, n-D and all integer/float dtypes | `npyio.mt` |
 | 12 Performance | 10 | **partial** — no SIMD or threads (runtime); benchmark and chunking already present | `cli.mt bench` |
-| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 409 checks, plus `tools/crosscheck_numpy.py`: 136 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
+| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 446 checks, plus `tools/crosscheck_numpy.py`: 183 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
 
 ## Verified against numpy
 
@@ -50,15 +50,50 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 - `savez_compressed` equals `savez`: the runtime's zip writer does not deflate.
 - `average(..., returned=true)` returns `map("average", ..., "sum_of_weights", ...)`.
 
+## L1 batch (stack roadmap)
+
+Three "no runtime dependency" API-width gaps from `docs/stack-roadmap.md` L1,
+all implemented and cross-checked against NumPy:
+
+- **L1.9 set operations** — `intersect1d`, `union1d`, `setdiff1d`, `setxor1d`,
+  `in1d` (`src/manip.mt`, reusing `unique`). Faithful NumPy semantics
+  including the duplicate-carrying `assume_unique=true` result of
+  `intersect1d` and the unsorted output of `setdiff1d(..., assume_unique=true)`.
+- **L1.7 histogram bin strategies** — `histogram` and the new
+  `histogram_bin_edges` accept `bins="auto"|"fd"|"sturges"|"scott"|"sqrt"|"doane"|"rice"`,
+  implementing numpy's estimator widths (IQR for FD, `(24*pi/n)^(1/3)*std` for
+  Scott, skewness for Doane, and the `auto = min(max(fd, sqrt/2), sturges)`
+  rule), including range truncation before estimation and the one-bin
+  fallbacks for zero IQR / degenerate data. All seven verified against
+  `np.histogram_bin_edges`.
+- **L1.10 arange / linspace edges** — float-step `arange` now matches numpy
+  bit for bit (length `ceil((stop-start)/step)`, first two samples
+  `start` / `start+step`, then `start + i*delta` with numpy's reconstructed
+  `delta = (start+step) - start`); `linspace` pins the final sample to `stop`
+  exactly when `endpoint=true`. `num=0`/`num=1`/`endpoint=false` behaviour
+  already matched and is now pinned by tests.
+
+A seventh defect surfaced while cross-checking those set operations: feeding
+NaN to `unique`, `sort`, `argsort`, `sort_rows` or any of the five set ops
+**threw** in `argsort_list` / the set-op comparators, because Spid3r's `<` and
+`>` reject NaN outright. A shared `cmp_nan_last` helper now routes NaN last
+(the NumPy sort convention) in every comparator, `unique_with_counts`
+collapses all NaNs into the single trailing group that NumPy >= 1.21 uses,
+and `set_contains` reports NaN as never present — matching `np.isin` and
+`np.setdiff1d`, where NaN matches nothing, not even itself. The observable
+`set` results now agree with NumPy exactly: `intersect1d([nan,nan,1,nan],
+[nan,1]) == [1]`, `union1d(...) == [1,nan]`, `setdiff1d(...) == [nan]`.
+Pinned by 7 differential assertions and 7 NumPy-derived cross-check cases.
+
 ## Numbers
 
 | metric | before | after |
 |---|---|---|
 | modules | 19 | 28 |
-| facade exports | 569 | 675 |
-| public functions | 600 | 700 |
-| self-test checks | 630 | 737 |
-| differential checks | 337 | 409 |
+| facade exports | 569 | 681 |
+| public functions | 600 | 706 |
+| self-test checks | 630 | 757 |
+| differential checks | 337 | 446 |
 | examples × 3 engines | 10 | 11 |
 
 ## Defects found by the NumPy cross-check
@@ -77,4 +112,13 @@ regression assertion:
 | `MT19937.random()` used one 32-bit draw, seeded through `SeedSequence` | 32-bit mantissa instead of NumPy's 53-bit; only seed 0 matched NumPy's stream | two-draw `random_double`; `init_genrand` seeding |
 
 `irfft`, `ifft2`, `rfft2` and `irfft2` were also missing (only their forward
-counterparts existed) and are now exported, bringing the facade to 675.
+counterparts existed) and are now exported, bringing the facade to 681.
+
+A sixth defect was found while implementing the L1 batch: the float-step
+`arange` walked the range by repeated addition under `v < stop`, which
+diverges from numpy whenever the accumulated value drifts across the `stop`
+boundary (e.g. `arange(2.88, 3.38, 0.05)` returned 11 samples where numpy
+returns 10). The length is now `ceil((stop-start)/step)` with numpy's exact
+sample formula, verified bit-for-bit by the cross-check. `linspace` likewise
+now pins its last sample to `stop` exactly (numpy's endpoint behaviour)
+instead of accumulating a possible last-ulp drift.

@@ -1164,6 +1164,33 @@ fn axis_dims(who: string, shape: list, axis) -> list {
 // ordering
 // ---------------------------------------------------------------------------
 
+/// Ascending three-way compare of two floats with NaN routed last, matching
+/// NumPy's sort convention.
+///
+/// NaN must never reach a relational operator: Spid3r's `<`/`>` reject the
+/// comparison outright, which made `unique`, `argsort` and `sort_rows` throw
+/// on NaN data instead of ordering it.
+fn cmp_nan_last(xf: float, yf: float) -> int {
+    let xn = is_nan(xf);
+    let yn = is_nan(yf);
+    if xn {
+        if yn {
+            return 0;
+        }
+        return 1;
+    }
+    if yn {
+        return -1;
+    }
+    if xf < yf {
+        return -1;
+    }
+    if xf > yf {
+        return 1;
+    }
+    return 0;
+}
+
 /// Stable index order of a plain list of values.
 fn argsort_list(vals: list, desc: bool) -> list {
     let n = len(vals);
@@ -1183,11 +1210,9 @@ fn argsort_list(vals: list, desc: bool) -> list {
         }
         let xf = core.to_float_safe(x);
         let yf = core.to_float_safe(y);
-        if xf < yf {
-            return -1;
-        }
-        if xf > yf {
-            return 1;
+        let s = cmp_nan_last(xf, yf);
+        if s != 0 {
+            return s;
         }
         if p[1] < q[1] {
             return -1;
@@ -1332,11 +1357,9 @@ public fn sort_rows(a, col: int, descending: bool = false) {
         }
         let xf = core.to_float_safe(x);
         let yf = core.to_float_safe(y);
-        if xf < yf {
-            return -1;
-        }
-        if xf > yf {
-            return 1;
+        let s = cmp_nan_last(xf, yf);
+        if s != 0 {
+            return s;
         }
         if p[1] < q[1] {
             return -1;
@@ -1384,14 +1407,14 @@ public fn unique_with_counts(a) {
         if i > 0 {
             let xf = core.to_float_safe(v);
             let yf = core.to_float_safe(prev);
-            if xf == yf {
-                is_new = false;
-            }
             if is_nan(xf) {
+                // NumPy >= 1.21 collapses all NaNs into a single group that
+                // sorts last; the old code gave each NaN its own group.
                 if is_nan(yf) {
-                    // each nan is its own group (numpy treats nans as distinct)
-                    is_new = true;
+                    is_new = false;
                 }
+            } elif xf == yf {
+                is_new = false;
             }
         }
         if is_new {
@@ -1459,13 +1482,9 @@ public fn unique(a, axis = null) {
     let ordered = slices.sorted_by(fn(x, y) {
         let j = 0;
         while j < len(x) {
-            let xf = core.to_float_safe(x[j]);
-            let yf = core.to_float_safe(y[j]);
-            if xf < yf {
-                return -1;
-            }
-            if xf > yf {
-                return 1;
+            let s = cmp_nan_last(core.to_float_safe(x[j]), core.to_float_safe(y[j]));
+            if s != 0 {
+                return s;
             }
             j += 1;
         }
@@ -1494,6 +1513,249 @@ public fn unique(a, axis = null) {
         b2 += 1;
     }
     return ok(new NDArray(out_shape, data, a.dtype));
+}
+
+// ---------------------------------------------------------------------------
+// set operations
+// ---------------------------------------------------------------------------
+
+/// Accept an NDArray or a plain list; return an NDArray.
+fn set_as_array(who: string, x) {
+    let a = x;
+    if not core.is_array(a) {
+        a = core.array(a, null);
+    }
+    core.check_array_pub(who, a);
+    return a;
+}
+
+/// Flattened values of `a` as floats, sorted ascending.
+fn set_sorted_values(a) -> list {
+    let flat = a.flatten();
+    let vals = list();
+    let i = 0;
+    while i < len(flat.data) {
+        vals.push(core.to_float_safe(flat.data[i]));
+        i += 1;
+    }
+    return vals.sorted_by(fn(x, y) {
+        return cmp_nan_last(x, y);
+    });
+}
+
+/// Binary search for `v` in an ascending-sorted float list.
+///
+/// NaN sorts last and the relational operators reject it, so both the probe
+/// value and the probed elements are routed around `<`/`>` explicitly.
+/// NumPy's `isin` reports a NaN as present in a list containing one.
+fn set_contains(sorted_vals: list, v: float) -> bool {
+    // NumPy's np.isin / np.setdiff1d treat NaN as never equal to anything,
+    // including itself; NaN in `a` is therefore never found in `b`.
+    if is_nan(v) {
+        return false;
+    }
+    let lo = 0;
+    let hi = len(sorted_vals) - 1;
+    while lo <= hi {
+        let mid = (lo + hi) / 2;
+        let u = sorted_vals[mid];
+        let un = is_nan(u);
+        if un {
+            hi = mid - 1;
+        } else {
+            if u == v {
+                return true;
+            }
+            if u > v {
+                hi = mid - 1;
+            } else {
+                lo = mid + 1;
+            }
+        }
+    }
+    return false;
+}
+
+/// Shared result dtype for two-operand set ops (numpy result_type).
+fn set_out_dtype(a, b) -> string {
+    if a.dtype == b.dtype {
+        return a.dtype;
+    }
+    return "float";
+}
+
+/// Pack sorted float values into an NDArray honouring the result dtype.
+fn set_pack(out: list, dtype: string) {
+    let data = list();
+    let i = 0;
+    while i < len(out) {
+        if dtype == "int" {
+            data.push(int(out[i]));
+        } else if dtype == "bool" {
+            data.push(out[i] != 0.0);
+        } else {
+            data.push(out[i]);
+        }
+        i += 1;
+    }
+    return new NDArray(list(len(data)), data, dtype);
+}
+
+/// Boolean mask over the flattened elements of `a`: true where the value
+/// appears in `b`. `invert` negates the mask (numpy in1d).
+public fn in1d(a, b, invert = false) {
+    let fa = set_as_array("in1d", a);
+    let fb = set_as_array("in1d", b);
+    let vals = set_sorted_values(fb);
+    let flat = fa.flatten();
+    let data = list();
+    let i = 0;
+    while i < len(flat.data) {
+        let found = set_contains(vals, core.to_float_safe(flat.data[i]));
+        if invert {
+            found = not found;
+        }
+        data.push(found);
+        i += 1;
+    }
+    return new NDArray(list(len(data)), data, "bool");
+}
+
+/// Sorted common values of two arrays (numpy intersect1d). Without
+/// assume_unique both operands are reduced to their unique values first, so
+/// each common value appears once; with assume_unique the raw multisets are
+/// intersected, matching numpy's count semantics.
+public fn intersect1d(a, b, assume_unique = false) {
+    let fa = set_as_array("intersect1d", a);
+    let fb = set_as_array("intersect1d", b);
+    let ua = fa;
+    let ub = fb;
+    if not assume_unique {
+        ua = unique(fa, null).unwrap();
+        ub = unique(fb, null).unwrap();
+    }
+    let s = set_sorted_values(ua);
+    let t = set_sorted_values(ub);
+    let both = list();
+    let i = 0;
+    while i < len(s) {
+        both.push(s[i]);
+        i += 1;
+    }
+    i = 0;
+    while i < len(t) {
+        both.push(t[i]);
+        i += 1;
+    }
+    let sorted = both.sorted_by(fn(x, y) {
+        return cmp_nan_last(core.to_float_safe(x), core.to_float_safe(y));
+    });
+    let out = list();
+    i = 1;
+    while i < len(sorted) {
+        if sorted[i] == sorted[i - 1] {
+            out.push(sorted[i]);
+        }
+        i += 1;
+    }
+    return set_pack(out, set_out_dtype(fa, fb));
+}
+
+/// Sorted union of the unique values of two arrays (numpy union1d).
+public fn union1d(a, b) {
+    let fa = set_as_array("union1d", a);
+    let fb = set_as_array("union1d", b);
+    let s = set_sorted_values(fa);
+    let t = set_sorted_values(fb);
+    let both = list();
+    let i = 0;
+    while i < len(s) {
+        both.push(s[i]);
+        i += 1;
+    }
+    i = 0;
+    while i < len(t) {
+        both.push(t[i]);
+        i += 1;
+    }
+    let cat = core.array(both, "float");
+    let u = unique(cat, null).unwrap();
+    let out = list();
+    let j = 0;
+    while j < len(u.data) {
+        out.push(u.data[j]);
+        j += 1;
+    }
+    return set_pack(out, set_out_dtype(fa, fb));
+}
+
+/// Values of `a` that do not appear in `b` (numpy setdiff1d). Sorted when
+/// assume_unique is false (numpy does not sort the assume_unique=true path).
+public fn setdiff1d(a, b, assume_unique = false) {
+    let fa = set_as_array("setdiff1d", a);
+    let fb = set_as_array("setdiff1d", b);
+    let vals = set_sorted_values(fb);
+    let ua = fa;
+    if not assume_unique {
+        ua = unique(fa, null).unwrap();
+    }
+    let flat = ua.flatten();
+    let out = list();
+    let i = 0;
+    while i < len(flat.data) {
+        let v = core.to_float_safe(flat.data[i]);
+        if not set_contains(vals, v) {
+            out.push(v);
+        }
+        i += 1;
+    }
+    return set_pack(out, fa.dtype);
+}
+
+/// Symmetric difference of two arrays, sorted (numpy setxor1d): values that
+/// appear in exactly one of the two inputs.
+public fn setxor1d(a, b, assume_unique = false) {
+    let fa = set_as_array("setxor1d", a);
+    let fb = set_as_array("setxor1d", b);
+    let ua = fa;
+    let ub = fb;
+    if not assume_unique {
+        ua = unique(fa, null).unwrap();
+        ub = unique(fb, null).unwrap();
+    }
+    let s = set_sorted_values(ua);
+    let t = set_sorted_values(ub);
+    let both = list();
+    let i = 0;
+    while i < len(s) {
+        both.push(s[i]);
+        i += 1;
+    }
+    i = 0;
+    while i < len(t) {
+        both.push(t[i]);
+        i += 1;
+    }
+    let sorted = both.sorted_by(fn(x, y) {
+        return cmp_nan_last(core.to_float_safe(x), core.to_float_safe(y));
+    });
+    let out = list();
+    i = 0;
+    while i < len(sorted) {
+        let prev_diff = true;
+        if i > 0 {
+            prev_diff = sorted[i] != sorted[i - 1];
+        }
+        let next_diff = true;
+        if i < len(sorted) - 1 {
+            next_diff = sorted[i] != sorted[i + 1];
+        }
+        if prev_diff and next_diff {
+            out.push(sorted[i]);
+        }
+        i += 1;
+    }
+    return set_pack(out, set_out_dtype(fa, fb));
 }
 
 /// Apply a closure to every 1-D slice along `axis` (null = last axis).

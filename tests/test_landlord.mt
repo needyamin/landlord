@@ -43,6 +43,20 @@ fn main() {
     chk("eye", ll.eye(2, null).str(), "[[1.0, 0.0]\n [0.0, 1.0]]");
     chk("linspace", ll.linspace(0.0, 1.0, 3, true).str(), "[0.0, 0.5, 1.0]");
     chk("arange", ll.arange(0, 5, 2).str(), "[0, 2, 4]");
+    // float-step arange follows numpy: length ceil((stop-start)/step), first
+    // two samples start / start+step, then start + i*reconstructed_delta
+    chk("arange float len", ll.arange(0.3, 0.9, 0.1).size(), "7");
+    close("arange float first", ll.get1(ll.arange(0.3, 0.9, 0.1), 0), 0.3);
+    close("arange float last", ll.get1(ll.arange(0.3, 0.9, 0.1), 6), 0.9);
+    chk("arange float neg len", ll.arange(1.0, 0.0, -0.3).size(), "4");
+    chk("arange float back empty", ll.arange(1.0, 5.0, -0.5).size(), "0");
+    chk("arange float eq empty", ll.arange(2.0, 2.0, 0.25).size(), "0");
+    chk("arange float mixed", ll.arange(0, 5, 0.5).str(), "[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5]");
+    chk("linspace noend", ll.linspace(0.0, 10.0, 5, false).str(), "[0.0, 2.0, 4.0, 6.0, 8.0]");
+    chk("linspace num1", ll.linspace(3.0, 9.0, 1, true).str(), "[3.0]");
+    chk("linspace num1 noend", ll.linspace(3.0, 9.0, 1, false).str(), "[3.0]");
+    chk("linspace num0", ll.linspace(0.0, 1.0, 0, true).size(), "0");
+    chk("linspace last exact", ll.linspace(0.1, 0.9, 3, true).str(), "[0.1, 0.5, 0.9]");
     chk("reshape", ll.reshape(a, list(4)).str(), "[1, 2, 3, 4]");
     chk("flatten", ll.ravel(a).str(), "[1, 2, 3, 4]");
     chk("transpose", a.transpose().str(), "[[1, 3]\n [2, 4]]");
@@ -89,6 +103,36 @@ fn main() {
     chk("argsort", ll.argsort(ll.array(list(30.0, 10.0, 20.0), null)).str(), "[1, 2, 0]");
     chk("sort", ll.sort(ll.array(list(3.0, 1.0, 2.0), null)).str(), "[1.0, 2.0, 3.0]");
     chk("unique", ll.unique(ll.array(list(2, 1, 2, 3), null)).unwrap().str(), "[1, 2, 3]");
+
+    // ---- set operations ----
+    let set_a = ll.array(list(3, 1, 2, 2, 5), null);
+    let set_b = ll.array(list(2, 4, 3, 8), null);
+    chk("intersect1d", ll.intersect1d(set_a, set_b, false).str(), "[2, 3]");
+    chk("intersect1d au", ll.intersect1d(set_a, set_b, true).str(), "[2, 2, 3]");
+    chk("union1d", ll.union1d(set_a, set_b).str(), "[1, 2, 3, 4, 5, 8]");
+    chk("setdiff1d", ll.setdiff1d(set_a, set_b, false).str(), "[1, 5]");
+    chk("setdiff1d au", ll.setdiff1d(set_a, set_b, true).str(), "[1, 5]");
+    chk("setxor1d", ll.setxor1d(set_a, set_b, false).str(), "[1, 4, 5, 8]");
+    chk("setxor1d au", ll.setxor1d(set_a, set_b, true).str(), "[1, 4, 5, 8]");
+    chk("in1d", ll.in1d(set_a, set_b, false).str(), "[true, false, true, true, false]");
+    chk("in1d invert", ll.in1d(set_a, set_b, true).str(), "[false, true, false, false, true]");
+    chk("in1d empty b", ll.in1d(set_a, ll.array(list(), null), false).str(), "[false, false, false, false, false]");
+    chk("in1d 2d a", ll.in1d(ll.array(list(list(1, 2), list(3, 4)), null), set_b, false).str(), "[false, true, true, true]");
+    chk("set ops float dtype", ll.union1d(ll.array(list(1.5), null), ll.array(list(2), null)).dtype, "float");
+
+    // ---- NaN ordering (regression: `unique`/`argsort`/`sort_rows` used to
+    // throw on NaN data because the sort comparator fed NaN to `<`; NumPy
+    // sorts NaN last and np.unique collapses NaNs into one group) ----
+    // The descending case pins landlord's own convention (full mirror of the
+    // ascending order) because NumPy defines no descending sort at all.
+    let nan_v = nan();
+    let nan_arr = ll.array(list(nan_v, nan_v, 1.0, nan_v), null);
+    chk("unique nan", ll.unique(nan_arr).unwrap().str(), "[1.0, nan]");
+    chk("unique nan count", ll.unique_with_counts(nan_arr).unwrap()["counts"].str(), "[1, 3]");
+    chk("sort nan", ll.sort(nan_arr).str(), "[1.0, nan, nan, nan]");
+    chk("sort_rows nan", ll.sort_rows(ll.array(list(list(nan_v, 2.0), list(1.0, 1.0), list(nan_v, 0.0)), null), 0).str(), "[[1.0, 1.0]\n [nan, 2.0]\n [nan, 0.0]]");
+    chk("argsort nan", ll.argsort(nan_arr).str(), "[2, 0, 1, 3]");
+    chk("argsort nan desc", ll.argsort(nan_arr, true).str(), "[0, 1, 3, 2]");
     chk("isin", ll.isin(ll.array(list(1, 5), null), ll.array(list(1), null)).str(), "[true, false]");
     chk("tril", ll.tril(ll.ones(list(2, 2))).str(), "[[1.0, 0.0]\n [1.0, 1.0]]");
     chk("squeeze", ll.squeeze(ll.ones(list(1, 3, 1))).str(), "[1.0, 1.0, 1.0]");
@@ -628,6 +672,20 @@ fn main() {
     chk("nancumsum", string(ll.nancumsum(gap, null).to_list()), "[1.0, 1.0, 4.0, 8.0]");
     close("average", ll.average(ll.array(list(1.0, 2.0, 3.0), null), list(1.0, 1.0, 2.0), null, false), 2.25);
     chk("histogram", string(ll.histogram(ll.array(list(1.0, 2.0, 2.0, 3.0), null), 2, list(1.0, 3.0), false, null)["hist"].to_list()), "[1.0, 3.0]");
+    // bin strategies & histogram_bin_edges
+    chk("hist_bin_edges int", ll.histogram_bin_edges(ll.array(list(1.0, 2.0, 3.0), null), 2, list(1.0, 3.0), null).str(), "[1.0, 2.0, 3.0]");
+    chk("hist_bin_edges edges list", ll.histogram_bin_edges(ll.array(list(1.0, 5.0), null), list(1.0, 2.0, 5.0), null, null).str(), "[1.0, 2.0, 5.0]");
+    chk("hist_bin_edges sturges n", ll.histogram_bin_edges(ll.array(list(1.0, 2.0, 3.0, 4.0), null), "sturges", null, null).size(), "4");
+    chk("histogram sturges", string(ll.histogram(ll.array(list(1.0, 2.0, 3.0, 4.0), null), "sturges", null, false, null)["hist"].to_list()), "[1.0, 1.0, 2.0]");
+    chk("histogram fd const", ll.histogram(ll.array(list(2.0, 2.0, 2.0), null), "fd", null, false, null)["hist"].size(), "1");
+    chk("histogram doane tiny", ll.histogram(ll.array(list(1.0, 2.0), null), "doane", null, false, null)["hist"].size(), "1");
+    let bad_bin_ok = false;
+    try {
+        ll.histogram_bin_edges(ll.array(list(1.0), null), "nope", null, null);
+    } catch (_e) {
+        bad_bin_ok = true;
+    }
+    chk("histogram bad strategy", bad_bin_ok, "true");
     chk("searchsorted", string(ll.searchsorted(ll.array(list(1.0, 3.0, 5.0), null), list(3.0), "right").to_list()), "[2]");
     chk("ediff1d", string(ll.ediff1d(ll.array(list(1.0, 4.0), null), null, null).to_list()), "[3.0]");
     close("trapezoid", ll.trapezoid(ll.array(list(1.0, 2.0, 3.0), null), null, 1.0, null), 4.0);

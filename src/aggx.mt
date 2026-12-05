@@ -329,20 +329,15 @@ public fn average(a, weights = null, axis = null, returned: bool = false) {
 /// are scaled so that the integral over the bins is 1.
 public fn histogram(a, bins = 10, bin_range = null, density: bool = false, weights = null) {
     core.check_array_pub("histogram", a);
-    let flat = a.flatten();
-    let values = list();
-    let i = 0;
-    while i < len(flat.data) {
-        let v = core.to_float_safe(flat.data[i]);
-        if not is_nan(v) {
-            values.push(v);
-        }
-        i += 1;
+    if type_of(bins) == "string" and weights != null {
+        throw "histogram: automated estimation of the number of bins is not supported for weighted data";
     }
-    let edges = build_edges(values, bins, bin_range);
+    let values = hist_values(a);
+    let resolved = resolve_str_bins(bins, values, bin_range);
+    let edges = build_edges(values, resolved, bin_range);
     let nb = len(edges) - 1;
     let counts = list();
-    i = 0;
+    let i = 0;
     while i < nb {
         counts.push(0.0);
         i += 1;
@@ -456,6 +451,9 @@ fn build_edges(values: list, bins, bin_range) -> list {
         edges.push(lo + step * float(i));
         i += 1;
     }
+    // pin the outer edges exactly (numpy builds edges with linspace, which
+    // sets first/last verbatim; lo + step*nb can drift by an ulp)
+    edges[nb] = hi;
     return edges;
 }
 
@@ -476,6 +474,212 @@ fn slot_of(edges: list, v: float) -> int {
         }
     }
     return lo;
+}
+
+// ---------------------------------------------------------------------------
+// bin strategies & histogram_bin_edges
+// ---------------------------------------------------------------------------
+
+/// Flattened non-NaN values of `a` — the range / bin-count data for histograms.
+fn hist_values(a) -> list {
+    let flat = a.flatten();
+    let values = list();
+    let i = 0;
+    while i < len(flat.data) {
+        let v = core.to_float_safe(flat.data[i]);
+        if not is_nan(v) {
+            values.push(v);
+        }
+        i += 1;
+    }
+    return values;
+}
+
+/// Linear-interpolated percentile of an ascending-sorted list (q in [0, 100]),
+/// matching numpy's default `linear` method.
+fn pctl_sorted(vals: list, q: float) -> float {
+    let n = len(vals);
+    let rank = q / 100.0 * float(n - 1);
+    let lo = int(floor(rank));
+    let hi = lo + 1;
+    if hi >= n {
+        return vals[n - 1];
+    }
+    let frac = rank - float(lo);
+    return vals[lo] + (vals[hi] - vals[lo]) * frac;
+}
+
+/// Mean and population standard deviation of the values.
+fn bin_mean_std(vals: list, n: int) -> list {
+    let mu = 0.0;
+    let i = 0;
+    while i < n {
+        mu += vals[i];
+        i += 1;
+    }
+    mu /= float(n);
+    let s2 = 0.0;
+    i = 0;
+    while i < n {
+        let d = vals[i] - mu;
+        s2 += d * d;
+        i += 1;
+    }
+    return list(mu, sqrt(s2 / float(n)));
+}
+
+/// Freedman-Diaconis bin width: 2 * IQR / n^(1/3); 0 when the IQR is 0.
+fn bin_width_fd(vals: list, n: int) -> float {
+    let iqr = pctl_sorted(vals, 75.0) - pctl_sorted(vals, 25.0);
+    return 2.0 * iqr * pow(float(n), -1.0 / 3.0);
+}
+
+/// Scott bin width: (24*pi/n)^(1/3) * population std (numpy's formula).
+fn bin_width_scott(vals: list, n: int) -> float {
+    let ms = bin_mean_std(vals, n);
+    return pow(24.0 * pow(core.PI, 0.5) / float(n), 1.0 / 3.0) * ms[1];
+}
+
+/// Width estimate for a named numpy bin strategy over [lo, hi]. A width of
+/// 0.0 (FD with zero IQR, Doane with <= 2 points or zero variance) means
+/// "fall back to one bin".
+fn bin_strategy_width(name: string, vals: list, n: int, lo: float, hi: float) -> float {
+    let ptp = hi - lo;
+    if name == "fd" {
+        return bin_width_fd(vals, n);
+    }
+    if name == "scott" {
+        return bin_width_scott(vals, n);
+    }
+    if name == "sturges" {
+        return ptp / (log2(float(n)) + 1.0);
+    }
+    if name == "sqrt" {
+        return ptp / sqrt(float(n));
+    }
+    if name == "rice" {
+        return ptp / (2.0 * pow(float(n), 1.0 / 3.0));
+    }
+    if name == "doane" {
+        if n > 2 {
+            let ms = bin_mean_std(vals, n);
+            let sigma = ms[1];
+            if sigma > 0.0 {
+                let sg1 = sqrt(6.0 * float(n - 2) / ((float(n) + 1.0) * float(n + 3)));
+                let acc = 0.0;
+                let i = 0;
+                while i < n {
+                    let d = (vals[i] - ms[0]) / sigma;
+                    acc += d * d * d;
+                    i += 1;
+                }
+                let g1 = acc / float(n);
+                return ptp / (1.0 + log2(float(n)) + log2(1.0 + abs(g1) / sg1));
+            }
+        }
+        return 0.0;
+    }
+    if name == "auto" {
+        // numpy: relaxed FD width (never below half the sqrt width), capped
+        // by the Sturges width
+        let fdw = bin_width_fd(vals, n);
+        let sqrtw = ptp / sqrt(float(n));
+        let sturgesw = ptp / (log2(float(n)) + 1.0);
+        let relaxed = fdw;
+        if sqrtw / 2.0 > relaxed {
+            relaxed = sqrtw / 2.0;
+        }
+        let outw = relaxed;
+        if sturgesw < outw {
+            outw = sturgesw;
+        }
+        return outw;
+    }
+    throw "histogram: '" + name + "' is not a valid estimator for bins";
+}
+
+/// Resolve a string bin strategy into an equal-bin count (numpy semantics:
+/// the strategy yields a bin *width* and the count is ceil((last - first) /
+/// width) over the outer edges). Non-string bins pass through unchanged.
+fn resolve_str_bins(bins, values: list, bin_range) {
+    if type_of(bins) != "string" {
+        return bins;
+    }
+    let lo = 0.0;
+    let hi = 1.0;
+    let vals = values;
+    if bin_range != null {
+        lo = core.to_float_safe(bin_range[0]);
+        hi = core.to_float_safe(bin_range[1]);
+        if lo > hi {
+            throw "histogram: max must be larger than min in range parameter";
+        }
+        // numpy truncates the data to the range before estimating
+        let kept = list();
+        let i = 0;
+        while i < len(vals) {
+            if vals[i] >= lo and vals[i] <= hi {
+                kept.push(vals[i]);
+            }
+            i += 1;
+        }
+        vals = kept;
+    } else if len(vals) > 0 {
+        lo = vals[0];
+        hi = vals[0];
+        let i = 0;
+        while i < len(vals) {
+            if vals[i] < lo {
+                lo = vals[i];
+            }
+            if vals[i] > hi {
+                hi = vals[i];
+            }
+            i += 1;
+        }
+    }
+    if lo == hi {
+        lo -= 0.5;
+        hi += 0.5;
+    }
+    let n = len(vals);
+    if n == 0 {
+        return 1;
+    }
+    // the strategy estimators need ascending order (percentiles, moments)
+    vals = vals.sorted_by(fn(x, y) {
+        if x < y {
+            return -1;
+        }
+        if x > y {
+            return 1;
+        }
+        return 0;
+    });
+    let width = bin_strategy_width(bins, vals, n, lo, hi);
+    if width <= 0.0 {
+        return 1;
+    }
+    let nb = int(ceil((hi - lo) / width));
+    if nb < 1 {
+        nb = 1;
+    }
+    return nb;
+}
+
+/// Bin edges only, without binning (numpy histogram_bin_edges). `bins` is an
+/// int (that many equal bins), an explicit edge list/array, or a strategy
+/// string: "auto" | "fd" | "sturges" | "scott" | "sqrt" | "doane" | "rice".
+/// `weights` is unused, present for API consistency like numpy.
+public fn histogram_bin_edges(a, bins = 10, bin_range = null, weights = null) {
+    core.check_array_pub("histogram_bin_edges", a);
+    if type_of(bins) == "string" and weights != null {
+        throw "histogram_bin_edges: automated estimation of the number of bins is not supported for weighted data";
+    }
+    let values = hist_values(a);
+    let resolved = resolve_str_bins(bins, values, bin_range);
+    let edges = build_edges(values, resolved, bin_range);
+    return new NDArray(list(len(edges)), edges, "float", "float64");
 }
 
 /// N-dimensional histogram of a set of points (numpy histogramdd).
