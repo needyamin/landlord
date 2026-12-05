@@ -9,7 +9,7 @@
 |---|---|---|
 | modules | 28 | 22 |
 | exports | 675 | 346 fns / 178 classes |
-| suites | 737 selftest · 409 differential · 11×3 engines · **136 vs real NumPy** | 23 suites |
+| suites | 757 selftest · 547 differential · 11×3 engines · **266 vs real NumPy** | 23 suites |
 | registry | 0.5.0 published (trust root healthy) | 0.3.1 published |
 
 The honest position: **semantically** close to NumPy/scikit-learn,
