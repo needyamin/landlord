@@ -442,7 +442,7 @@ fn main() {
     let sel2 = ll.array(list(1.0, 5.0, 9.0), null);
     chk("select", string(ll.select(list(ll.less(sel2, 3.0), ll.greater(sel2, 7.0)), list(ll.full(list(3), -1.0), ll.full(list(3), 1.0)), 0.0).to_list()), "[-1.0, 0.0, 1.0]");
     chk("histogram2d", string(ll.histogram2d(ll.array(list(0.0, 1.0), null), ll.array(list(0.0, 1.0), null), 2).unwrap()["counts"].to_list()), "[[1, 0], [0, 1]]");
-    chk("result_type", ll.result_type(ll.array(list(1, 2), null), ll.array(list(1.0), null)), "float");
+    chk("result_type", ll.result_type(ll.array(list(1, 2), null), ll.array(list(1.0), null)), "float64");
     rnd.set_seed(3);
     chk("beta in range", string(ll.beta_sample(2.0, 5.0) >= 0.0), "true");
     let bm2 = ll.ones(list(2, 2, 2));
@@ -558,6 +558,97 @@ fn main() {
     close("vif", ll.get1(ll.vif(dX), 0), 1.3334489937543372);
     let dinf = ll.influence(dX, dy, true).unwrap();
     close("leverage sum", ll.sum(dinf["leverage"], null), 3.0);
+
+    // ---- numpy surface: dtypes ----
+    let dt_i = ll.array(list(1, 2, 300), null);
+    chk("dtype_of", ll.dtype_of(dt_i), "int64");
+    chk("astype uint8", string(ll.astype(dt_i, "uint8").to_list()), "[1, 2, 44]");
+    chk("astype int8 neg", string(ll.astype(ll.array(list(-129, 128), null), "int8").to_list()), "[127, -128]");
+    chk("iinfo uint8", ll.iinfo("uint8")["max"], "255");
+    chk("dtype_info int16", ll.dtype_info("int16")["itemsize"], "2");
+    chk("promote mixed", ll.promote_types("uint8", "int8"), "int16");
+    chk("can_cast safe", ll.can_cast("uint8", "int16"), "true");
+    chk("can_cast unsafe", ll.can_cast("int8", "uint8", "unsafe"), "true");
+
+    // ---- creation ----
+    chk("empty dtype", ll.dtype_of(ll.empty(list(2), "int32")), "int32");
+    chk("identity", string(ll.identity(2, "int").to_list()), "[[1, 0], [0, 1]]");
+    chk("diagflat", string(ll.diagflat(ll.array(list(1, 2), null), 1).to_list()), "[[0.0, 1.0, 0.0], [0.0, 0.0, 2.0], [0.0, 0.0, 0.0]]");
+    chk("tri", string(ll.tri(2, 3, 0, "int").to_list()), "[[1, 0, 0], [1, 1, 0]]");
+    chk("triu_indices", string(ll.triu_indices(3, 0, null)[0].to_list()), "[0, 0, 0, 1, 1, 2]");
+    chk("indices shape", ll.shape_str(ll.indices(list(2, 3)).shape), "(2, 2, 3)");
+    chk("fromfunction", string(ll.fromfunction(fn(ix) { return float(ix[0] * 10 + ix[1]); }, list(2, 2), "int").to_list()), "[[0, 1], [10, 11]]");
+    chk("geomspace", string(ll.geomspace(1.0, 1000.0, 4, true).to_list()), "[1.0, 10.0, 100.0, 1000.0]");
+    chk("frombuffer", string(ll.frombuffer(hex_decode("0102ff"), "int8", null, 0).to_list()), "[1, 2, -1]");
+
+    // ---- advanced indexing ----
+    let axv = ll.array(list(list(10, 20, 30), list(40, 50, 60)), null);
+    let axi = ll.array(list(list(2, 1, 0), list(0, 0, 1)), null);
+    chk("take_along_axis", string(ll.take_along_axis(axv, axi, 1).to_list()), "[[30, 20, 10], [40, 40, 50]]");
+    chk("extract", string(ll.extract(ll.greater(axv, 25.0), axv).to_list()), "[30, 40, 50, 60]");
+    chk("choose_index", string(ll.choose_index(ll.array(list(0, 1, 0), null), list(ll.array(list(1, 2, 3), null), ll.array(list(9, 8, 7), null))).to_list()), "[1.0, 8.0, 3.0]");
+    chk("broadcast_arrays", ll.shape_str(ll.broadcast_arrays(list(ll.zeros(list(2, 1)), ll.zeros(list(1, 3))))[0].shape), "(2, 3)");
+    chk("column_stack", string(ll.column_stack(list(ll.array(list(1, 2), null), ll.array(list(3, 4), null))).to_list()), "[[1, 3], [2, 4]]");
+    chk("hsplit", string(len(ll.hsplit(axv, 3))), "3");
+
+    // ---- ufunc methods ----
+    let fr2 = ll.frexp(ll.array(list(3.0, -4.0), null));
+    chk("frexp mantissa", string(fr2["mantissa"].to_list()), "[0.75, -0.5]");
+    chk("frexp exponent", string(fr2["exponent"].to_list()), "[2, 3]");
+    let dm2 = ll.divmod(ll.array(list(7, -7), null), ll.array(list(3, 3), null));
+    chk("divmod quotient", string(dm2["quotient"].to_list()), "[2.0, -3.0]");
+    chk("ufunc_reduce", string(ll.ufunc_reduce(axv, "add", 1).to_list()), "[60.0, 150.0]");
+    chk("ufunc_accumulate", string(ll.ufunc_accumulate(ll.array(list(1, 2, 3), null), "multiply", null).to_list()), "[1.0, 2.0, 6.0]");
+    chk("ufunc_outer", string(ll.ufunc_outer(ll.array(list(1, 2), null), ll.array(list(3, 4), null), "multiply").to_list()), "[[3.0, 4.0], [6.0, 8.0]]");
+    chk("fmax", string(ll.fmax(ll.array(list(1.0, nan()), null), ll.array(list(2.0, 5.0), null)).to_list()), "[2.0, 5.0]");
+
+    // ---- aggregations ----
+    let gap = ll.array(list(1.0, nan(), 3.0, 4.0), null);
+    close("nanquantile", ll.nanquantile(gap, 0.5), 3.0);
+    chk("nancumsum", string(ll.nancumsum(gap, null).to_list()), "[1.0, 1.0, 4.0, 8.0]");
+    close("average", ll.average(ll.array(list(1.0, 2.0, 3.0), null), list(1.0, 1.0, 2.0), null, false), 2.25);
+    chk("histogram", string(ll.histogram(ll.array(list(1.0, 2.0, 2.0, 3.0), null), 2, list(1.0, 3.0), false, null)["hist"].to_list()), "[1.0, 3.0]");
+    chk("searchsorted", string(ll.searchsorted(ll.array(list(1.0, 3.0, 5.0), null), list(3.0), "right").to_list()), "[2]");
+    chk("ediff1d", string(ll.ediff1d(ll.array(list(1.0, 4.0), null), null, null).to_list()), "[3.0]");
+    close("trapezoid", ll.trapezoid(ll.array(list(1.0, 2.0, 3.0), null), null, 1.0, null), 4.0);
+
+    // ---- Generator ----
+    let grng = ll.default_rng(42);
+    chk("default_rng", grng.random(list(2)).str(), "[0.0784, 0.6485]");
+    chk("MT19937 numpy parity", ll.legacy_rng(0).random(list(2)).str(), "[0.5488, 0.5928]");
+    chk("permutation sorted", string(ll.sort(grng.permutation(4), false).to_list()), "[0, 1, 2, 3]");
+    chk("mvnormal shape", ll.shape_str(grng.multivariate_normal(list(0.0, 0.0), list(list(1.0, 0.0), list(0.0, 1.0)), 3).shape), "(3, 2)");
+
+    // ---- linalg / fft / poly ----
+    let lm = ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null);
+    close("vdot", ll.vdot(lm, lm), 30.0);
+    chk("inner", string(ll.inner(lm, lm).to_list()), "[[5.0, 11.0], [11.0, 25.0]]");
+    chk("einsum diagonal", string(ll.einsum_multi("ii->i", list(lm)).to_list()), "[1.0, 4.0]");
+    let fg = ll.array(list(list(1.0, 2.0, 3.0), list(4.0, 5.0, 6.0)), null);
+    let fgrid = ll.fftn(fg, null);
+    chk("fftn shape", ll.shape_str(fgrid.shape), "(2, 3, 2)");
+    close("fftn dc", fgrid.data[0], 21.0);
+    chk("fftfreq", string(ll.fftfreq(5, 1.0).to_list()), "[0.0, 0.2, 0.4, -0.4, -0.2]");
+    chk("hfft", string(ll.hfft(ll.array(list(1.0, 2.0, 3.0), null), 4).to_list()), "[8.0, -2.0, 0.0, -2.0]");
+    let pp = ll.array(list(1.0, 0.0, -1.0), null);
+    chk("polyadd", string(ll.polyadd(pp, ll.array(list(1.0, 1.0), null)).to_list()), "[1.0, 1.0, 0.0]");
+    chk("polymul", string(ll.polymul(pp, ll.array(list(1.0, 1.0), null)).to_list()), "[1.0, 1.0, -1.0, -1.0]");
+    chk("polycompanion", string(ll.polycompanion(pp).to_list()), "[[0.0, 1.0], [1.0, 0.0]]");
+
+    // ---- npy io ----
+    try {
+        dir_create("build/tmp");
+    } catch (_e2) {
+        let ignored = 0;
+    }
+    ll.save("build/tmp/diff.npy", fg);
+    chk("npy roundtrip", string(ll.load("build/tmp/diff.npy").unwrap().to_list()), "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]");
+    ll.save("build/tmp/diff_u8.npy", ll.astype(ll.array(list(1, 200), null), "uint8"));
+    chk("npy uint8", ll.dtype_of(ll.load("build/tmp/diff_u8.npy").unwrap()), "uint8");
+    ll.savez("build/tmp/diff.npz", map("m", fg));
+    chk("npz member", string(ll.load_npz("build/tmp/diff.npz").unwrap()["m"].to_list()), "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]");
+    ll.savetxt("build/tmp/diff.txt", fg, "%.2f", ",");
+    chk("loadtxt", string(ll.loadtxt("build/tmp/diff.txt", ",", 0, "float64").to_list()), "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]");
 
     println("RESULT " + string(passed) + " " + string(failed));
     if failed > 0 {

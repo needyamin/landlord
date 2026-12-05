@@ -16,7 +16,7 @@
 
 import "format" as fmt;
 
-public const LL_VERSION: string = "0.4.0";
+public const LL_VERSION: string = "0.5.0";
 public const PI: float = 3.14159265358979323846264338327950288;
 public const TAU: float = 6.28318530717958647692528676655900577;
 public const E: float = 2.71828182845904523536028747135266250;
@@ -28,12 +28,19 @@ public const E: float = 2.71828182845904523536028747135266250;
 public class NDArray {
     public let shape: list;     // dimension sizes, e.g. list(2, 3)
     public let data: list;      // flat row-major element storage
-    public let dtype: string;   // "float" | "int" | "bool"
+    public let dtype: string;   // storage kind: "float" | "int" | "bool"
+    public let dname: string;   // numpy dtype name ("uint8", "float32", ...) or null
 
-    fn new(shape: list, data: list, dtype: string) {
+    fn new(shape: list, data: list, dtype: string, dname = null) {
         self.shape = shape;
         self.data = data;
         self.dtype = dtype;
+        self.dname = dname;
+    }
+
+    /// numpy-style dtype name: "float64" when no narrower type was requested.
+    public fn dtype_name(self) -> string {
+        return dtype_of(self);
     }
 
     /// Total element count.
@@ -92,7 +99,7 @@ public class NDArray {
 
     /// Flatten to a fresh 1-D copy.
     public fn flatten(self) {
-        return new NDArray(list(len(self.data)), copy_list(self.data), self.dtype);
+        return new NDArray(list(len(self.data)), copy_list(self.data), self.dtype, self.dname);
     }
 
     /// 2-D transpose (rows <-> columns). General axis permutation: manip.transpose.
@@ -102,7 +109,7 @@ public class NDArray {
 
     /// Deep copy.
     public fn copy(self) {
-        return new NDArray(copy_list(self.shape), copy_list(self.data), self.dtype);
+        return new NDArray(copy_list(self.shape), copy_list(self.data), self.dtype, self.dname);
     }
 
     /// Nested-list rendering of the values.
@@ -252,19 +259,18 @@ public fn array(xs, dtype) {
     if chosen == "empty" {
         chosen = "float";
     }
+    let canon = default_name(chosen);
     if dtype != null {
-        chosen = dtype;
+        canon = resolve_dtype(dtype);
     }
-    if chosen != "float" {
-        if chosen != "int" {
-            if chosen != "bool" {
-                throw "array(): unknown dtype '" + string(dtype) + "' (use float/int/bool)";
-            }
-        }
-    }
+    let kind = storage_kind(canon);
     let flat = list();
-    flatten_into(xs, flat, chosen);
-    return new NDArray(shape, flat, chosen);
+    flatten_into(xs, flat, kind);
+    let out = new NDArray(shape, flat, kind, canon);
+    if canon != default_name(kind) {
+        return astype(out, canon);
+    }
+    return out;
 }
 
 /// Infer the rectangular shape of nested lists into `out`.
@@ -526,27 +532,90 @@ public fn copy(a) {
     return a.copy();
 }
 
-/// Change the dtype of an array (float->int truncates, anything->bool uses
-/// nonzero truthiness, numbers->float is exact).
+/// Change the dtype of an array.
+///
+/// Accepts every numpy dtype name landlord knows (bool, int8..int64,
+/// uint8..uint64, float16/32/64) plus the aliases in `resolve_dtype`.
+/// float->int truncates toward zero, anything->bool uses nonzero truthiness,
+/// and integer narrowing wraps two's-complement exactly like numpy's unsafe
+/// cast (`astype(uint8)` maps 300 to 44, -1 to 255).
 public fn astype(a, dtype: string) {
     check_array("astype", a);
-    if dtype == a.dtype {
+    let canon = resolve_dtype(dtype);
+    if canon == dtype_of(a) {
         return a.copy();
     }
-    if dtype != "float" {
-        if dtype != "int" {
-            if dtype != "bool" {
-                throw "astype(): unknown dtype '" + dtype + "' (use float/int/bool)";
-            }
-        }
-    }
+    let kind = storage_kind(canon);
     let data = list();
     let i = 0;
     while i < len(a.data) {
-        data.push(coerce_one(a.data[i], dtype));
+        data.push(cast_scalar(a.data[i], canon, kind));
         i += 1;
     }
-    return new NDArray(copy_list(a.shape), data, dtype);
+    return new NDArray(copy_list(a.shape), data, kind, canon);
+}
+
+/// One scalar through a dtype conversion.
+fn cast_scalar(v, canon: string, kind: string) {
+    if kind == "bool" {
+        return truthy(v);
+    }
+    if kind == "int" {
+        let iv = 0;
+        try {
+            iv = int(v);
+        } catch (_e) {
+            iv = 0;
+        }
+        if canon == "int64" {
+            return iv;
+        }
+        return wrap_int(iv, dtype_bits(canon), canon[0] != "u");
+    }
+    let f = to_float_safe(v);
+    if canon == "float32" {
+        return bits_float32(float32_bits(f));
+    }
+    if canon == "float16" {
+        return round_f16(f);
+    }
+    return f;
+}
+
+/// Round to the nearest float16-representable value (10-bit mantissa,
+/// 5-bit exponent). Written out because the runtime has no f16 primitive.
+fn round_f16(x: float) -> float {
+    if is_nan(x) {
+        return x;
+    }
+    if is_inf(x) {
+        return x;
+    }
+    if x == 0.0 {
+        return x;
+    }
+    let neg = x < 0.0;
+    let ax = abs(x);
+    if ax > 65504.0 {
+        if neg {
+            return -inf();
+        }
+        return inf();
+    }
+    let out = 0.0;
+    if ax < 6.103515625e-05 {
+        // subnormal: quantize to 2^-24
+        let step = 5.960464477539063e-08;
+        out = round(ax / step) * step;
+    } else {
+        let e = floor(ln(ax) / ln(2.0));
+        let step = pow(2.0, e - 10.0);
+        out = round(ax / step) * step;
+    }
+    if neg {
+        return -out;
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -806,10 +875,28 @@ public fn ndim_of(a) -> int {
     return len(a.shape);
 }
 
-/// dtype tag of an array.
+/// numpy dtype name of an array ("float64" when nothing narrower was asked for).
+///
+/// Also accepts dtype names and scalars, so `dtype_of("uint8")` and
+/// `dtype_of(1.5)` work — the dtype API uses this everywhere.
 public fn dtype_of(a) -> string {
-    check_array("dtype_of", a);
-    return a.dtype;
+    if not is_array(a) {
+        let t = type_of(a);
+        if t == "float" {
+            return "float64";
+        }
+        if t == "int" {
+            return "int64";
+        }
+        if t == "bool" {
+            return "bool";
+        }
+        return resolve_dtype(a);
+    }
+    if a.dname != null {
+        return a.dname;
+    }
+    return default_name(a.dtype);
 }
 
 /// Public validation helper for sibling modules (throws when not an NDArray).
@@ -1122,17 +1209,309 @@ fn render_1d(data: list, n: int, offset: int, dtype: string, precision: int, wid
 // dtype introspection
 // ---------------------------------------------------------------------------
 
-/// Machine limits for the float dtype.
+/// Canonical numpy dtype name for an alias or short code.
+///
+/// Aliases: float->float64, int->int64, double->float64, single->float32,
+/// half->float16, byte/ubyte/short/ushort/intc/uintc/longlong/ulonglong,
+/// bool_/b1, and the one-letter codes i1..i8/u1..u8/f2/f4/f8.
+/// Throws on anything landlord does not implement.
+public fn resolve_dtype(name) -> string {
+    let n = string(name);
+    if n == "bool" {
+        return "bool";
+    }
+    if n == "bool_" {
+        return "bool";
+    }
+    if n == "b1" {
+        return "bool";
+    }
+    if n == "float" {
+        return "float64";
+    }
+    if n == "int" {
+        return "int64";
+    }
+    if n == "double" {
+        return "float64";
+    }
+    if n == "float_" {
+        return "float64";
+    }
+    if n == "single" {
+        return "float32";
+    }
+    if n == "half" {
+        return "float16";
+    }
+    if n == "byte" {
+        return "int8";
+    }
+    if n == "ubyte" {
+        return "uint8";
+    }
+    if n == "short" {
+        return "int16";
+    }
+    if n == "ushort" {
+        return "uint16";
+    }
+    if n == "intc" {
+        return "int32";
+    }
+    if n == "uintc" {
+        return "uint32";
+    }
+    if n == "longlong" {
+        return "int64";
+    }
+    if n == "ulonglong" {
+        return "uint64";
+    }
+    if n == "i1" {
+        return "int8";
+    }
+    if n == "i2" {
+        return "int16";
+    }
+    if n == "i4" {
+        return "int32";
+    }
+    if n == "i8" {
+        return "int64";
+    }
+    if n == "u1" {
+        return "uint8";
+    }
+    if n == "u2" {
+        return "uint16";
+    }
+    if n == "u4" {
+        return "uint32";
+    }
+    if n == "u8" {
+        return "uint64";
+    }
+    if n == "f2" {
+        return "float16";
+    }
+    if n == "f4" {
+        return "float32";
+    }
+    if n == "f8" {
+        return "float64";
+    }
+    if dtype_kind(n) == "?" {
+        throw "unknown dtype '" + n + "' (known: bool, int8/16/32/64, uint8/16/32/64, float16/32/64)";
+    }
+    return n;
+}
+
+/// "bool" | "int" | "uint" | "float" | "?" for a canonical dtype name.
+fn dtype_kind(name: string) -> string {
+    if name == "bool" {
+        return "bool";
+    }
+    if name == "int8" {
+        return "int";
+    }
+    if name == "int16" {
+        return "int";
+    }
+    if name == "int32" {
+        return "int";
+    }
+    if name == "int64" {
+        return "int";
+    }
+    if name == "uint8" {
+        return "uint";
+    }
+    if name == "uint16" {
+        return "uint";
+    }
+    if name == "uint32" {
+        return "uint";
+    }
+    if name == "uint64" {
+        return "uint";
+    }
+    if name == "float16" {
+        return "float";
+    }
+    if name == "float32" {
+        return "float";
+    }
+    if name == "float64" {
+        return "float";
+    }
+    return "?";
+}
+
+/// Storage kind ("float"/"int"/"bool") used by NDArray.dtype.
+fn storage_kind(canon: string) -> string {
+    let k = dtype_kind(canon);
+    if k == "uint" {
+        return "int";
+    }
+    return k;
+}
+
+/// Default numpy name for a storage kind.
+fn default_name(kind: string) -> string {
+    if kind == "int" {
+        return "int64";
+    }
+    if kind == "bool" {
+        return "bool";
+    }
+    return "float64";
+}
+
+/// Bit width of a canonical dtype.
+public fn dtype_bits(name: string) -> int {
+    let n = resolve_dtype(name);
+    if n == "bool" {
+        return 8;
+    }
+    if n == "int8" {
+        return 8;
+    }
+    if n == "int16" {
+        return 16;
+    }
+    if n == "int32" {
+        return 32;
+    }
+    if n == "int64" {
+        return 64;
+    }
+    if n == "uint8" {
+        return 8;
+    }
+    if n == "uint16" {
+        return 16;
+    }
+    if n == "uint32" {
+        return 32;
+    }
+    if n == "uint64" {
+        return 64;
+    }
+    if n == "float16" {
+        return 16;
+    }
+    if n == "float32" {
+        return 32;
+    }
+    return 64;
+}
+
+/// Two's-complement wrap of an int into a `bits`-wide signed/unsigned range.
+public fn wrap_int(v: int, bits: int, signed: bool) -> int {
+    if bits >= 64 {
+        return v;
+    }
+    let span = shl(1, bits);
+    let r = v % span;
+    if r < 0 {
+        r += span;
+    }
+    if signed {
+        let half = span / 2;
+        if r >= half {
+            r -= span;
+        }
+    }
+    return r;
+}
+
+/// Full description of a dtype: name, kind, bits, itemsize, signed and limits.
+public fn dtype_info(dtype = null) -> map {
+    let d = dtype;
+    if d == null {
+        d = "float64";
+    }
+    let canon = resolve_dtype(d);
+    let kind = dtype_kind(canon);
+    let bits = dtype_bits(canon);
+    let signed = kind == "int";
+    let lo = 0;
+    let hi = 0;
+    if kind == "bool" {
+        lo = 0;
+        hi = 1;
+    } elif kind == "float" {
+        if canon == "float16" {
+            lo = -65504.0;
+            hi = 65504.0;
+        } elif canon == "float32" {
+            lo = -3.4028234663852886e38;
+            hi = 3.4028234663852886e38;
+        } else {
+            lo = -1.7976931348623157e308;
+            hi = 1.7976931348623157e308;
+        }
+    } elif signed {
+        if bits >= 64 {
+            lo = -9223372036854775807 - 1;
+            hi = 9223372036854775807;
+        } else {
+            let span = shl(1, bits - 1);
+            lo = -span;
+            hi = span - 1;
+        }
+    } else {
+        if bits >= 64 {
+            // int64 cannot hold 2^64-1; report the exact float value instead
+            hi = 1.8446744073709552e19;
+        } else {
+            hi = shl(1, bits) - 1;
+        }
+    }
+    return map(
+        "name", canon,
+        "kind", kind,
+        "bits", bits,
+        "itemsize", bits / 8,
+        "signed", signed,
+        "min", lo,
+        "max", hi
+    );
+}
+
+/// Machine limits for a floating-point dtype (numpy finfo).
 public fn finfo(dtype = null) {
     let d = dtype;
     if d == null {
         d = "float";
     }
-    if d != "float" {
-        throw "finfo: only the float dtype exists (got " + string(d) + ")";
+    let canon = resolve_dtype(d);
+    if dtype_kind(canon) != "float" {
+        throw "finfo: " + canon + " is not a floating-point dtype";
+    }
+    if canon == "float16" {
+        return map(
+            "dtype", canon,
+            "bits", 16,
+            "eps", 0.0009765625,
+            "max", 65504.0,
+            "min", -65504.0,
+            "tiny", 6.103515625e-05
+        );
+    }
+    if canon == "float32" {
+        return map(
+            "dtype", canon,
+            "bits", 32,
+            "eps", 1.1920928955078125e-07,
+            "max", 3.4028234663852886e38,
+            "min", -3.4028234663852886e38,
+            "tiny", 1.1754943508222875e-38
+        );
     }
     return map(
-        "dtype", "float",
+        "dtype", "float64",
         "bits", 64,
         "eps", 2.220446049250313e-16,
         "max", 1.7976931348623157e308,
@@ -1141,68 +1520,208 @@ public fn finfo(dtype = null) {
     );
 }
 
-/// Machine limits for the int dtype.
+/// Machine limits for an integer dtype (numpy iinfo).
 public fn iinfo(dtype = null) {
     let d = dtype;
     if d == null {
         d = "int";
     }
-    if d != "int" {
-        throw "iinfo: only the int dtype exists (got " + string(d) + ")";
+    let canon = resolve_dtype(d);
+    let kind = dtype_kind(canon);
+    if kind == "bool" {
+        return map("dtype", "bool", "bits", 8, "min", 0, "max", 1);
     }
+    if kind == "float" {
+        throw "iinfo: " + canon + " is not an integer dtype";
+    }
+    let info = dtype_info(canon);
     return map(
-        "dtype", "int",
-        "bits", 64,
-        "max", 9223372036854775807,
-        "min", -9223372036854775807 - 1
+        "dtype", canon,
+        "bits", info["bits"],
+        "min", info["min"],
+        "max", info["max"]
     );
 }
 
+// Relative order used by promotion: narrower integer kinds first.
 fn dtype_rank(dtype: string) -> int {
-    if dtype == "bool" {
+    let n = resolve_dtype(dtype);
+    if n == "bool" {
+        return 0;
+    }
+    if n == "int8" {
         return 1;
     }
-    if dtype == "int" {
+    if n == "uint8" {
         return 2;
     }
-    if dtype == "float" {
+    if n == "int16" {
         return 3;
     }
-    return 3;
+    if n == "uint16" {
+        return 4;
+    }
+    if n == "int32" {
+        return 5;
+    }
+    if n == "uint32" {
+        return 6;
+    }
+    if n == "int64" {
+        return 7;
+    }
+    if n == "uint64" {
+        return 8;
+    }
+    if n == "float16" {
+        return 9;
+    }
+    if n == "float32" {
+        return 10;
+    }
+    return 11;
+}
+
+/// numpy promote_types: the smallest dtype that holds both operands.
+public fn promote_types(t1, t2) -> string {
+    let a = resolve_dtype(t1);
+    let b = resolve_dtype(t2);
+    if a == b {
+        return a;
+    }
+    let ka = dtype_kind(a);
+    let kb = dtype_kind(b);
+    if ka == "bool" {
+        return b;
+    }
+    if kb == "bool" {
+        return a;
+    }
+    if ka == "float" {
+        if kb == "float" {
+            if dtype_bits(a) >= dtype_bits(b) {
+                return a;
+            }
+            return b;
+        }
+        // int/uint + float: float32 only when the integer fits its mantissa
+        if a == "float64" {
+            return "float64";
+        }
+        if a == "float32" {
+            if dtype_bits(b) >= 32 {
+                return "float64";
+            }
+            return "float32";
+        }
+        if dtype_bits(b) >= 16 {
+            return "float32";
+        }
+        return "float16";
+    }
+    if kb == "float" {
+        return promote_types(b, a);
+    }
+    // both integer kinds
+    let ba = dtype_bits(a);
+    let bb = dtype_bits(b);
+    if ka == kb {
+        if ba >= bb {
+            return a;
+        }
+        return b;
+    }
+    // signed vs unsigned: keep the signed value representable
+    let signed_bits = ba;
+    let unsigned_bits = bb;
+    if ka == "uint" {
+        signed_bits = bb;
+        unsigned_bits = ba;
+    }
+    if signed_bits > unsigned_bits {
+        return "int" + string(signed_bits);
+    }
+    if unsigned_bits == 64 {
+        return "float64";
+    }
+    return "int" + string(unsigned_bits * 2);
 }
 
 /// The dtype that results from combining two arrays or dtype names.
 public fn result_type(a, b) {
-    let da = a;
-    if is_array(a) {
-        da = a.dtype;
-    }
-    let db = b;
-    if is_array(b) {
-        db = b.dtype;
-    }
-    da = string(da);
-    db = string(db);
-    if dtype_rank(da) >= dtype_rank(db) {
-        return da;
-    }
-    return db;
+    return promote_types(dtype_of(a), dtype_of(b));
 }
 
-/// True when values of `a` can be represented by dtype `b` without loss.
-public fn can_cast(a, b) -> bool {
-    let da = a;
-    if is_array(a) {
-        da = a.dtype;
+/// True when values of `a` can be cast to dtype `b` under `casting`.
+///
+/// casting: "safe" (default) | "same_kind" | "unsafe" | "no" | "equiv"
+public fn can_cast(a, b, casting: string = "safe") -> bool {
+    let from = dtype_of(a);
+    let to = dtype_of(b);
+    if casting == "no" {
+        return from == to;
     }
-    let db = b;
-    if is_array(b) {
-        db = b.dtype;
+    if casting == "equiv" {
+        return from == to;
     }
-    da = string(da);
-    db = string(db);
-    if da == db {
+    if casting == "unsafe" {
         return true;
     }
-    return dtype_rank(db) > dtype_rank(da);
+    if from == to {
+        return true;
+    }
+    let kf = dtype_kind(from);
+    let kt = dtype_kind(to);
+    if casting == "same_kind" {
+        if kt == "bool" {
+            return kf == "bool";
+        }
+        if kf == "bool" {
+            return true;
+        }
+        if kf == "float" {
+            return kt == "float";
+        }
+        // int/uint -> float is same-kind in numpy; int <-> uint is not
+        if kt == "float" {
+            return true;
+        }
+        return kf == kt;
+    }
+    // safe
+    if kt == "bool" {
+        return false;
+    }
+    if kf == "bool" {
+        return true;
+    }
+    let bf = dtype_bits(from);
+    let bt = dtype_bits(to);
+    if kf == "float" {
+        if kt == "float" {
+            return bt >= bf;
+        }
+        return false;
+    }
+    if kt == "float" {
+        if bt == 64 {
+            return true;
+        }
+        if bt == 32 {
+            return bf <= 16;
+        }
+        return bf <= 8;
+    }
+    // integer -> integer
+    if kf == kt {
+        return bt >= bf;
+    }
+    if kf == "uint" {
+        if kt == "int" {
+            return bt > bf;
+        }
+        return false;
+    }
+    // signed -> unsigned needs room for the sign bit
+    return bt > bf;
 }

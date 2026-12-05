@@ -14,17 +14,29 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 MODULES = ["core", "ops", "manip", "indexing", "reduce", "linalg", "stats",
            "distributions", "tests", "timeseries", "signal", "numerics",
-           "optimize", "ml", "nn", "rand", "format", "dataframe"]
+           "optimize", "ml", "nn", "rand", "format", "dataframe",
+           "creation", "advanced", "ufunc", "aggx", "random", "linalgx",
+           "fftx", "poly", "npyio"]
 ALIASES = {
     "core": "core", "ops": "ops", "manip": "manip", "indexing": "ix",
     "reduce": "rd", "linalg": "la", "stats": "stats", "signal": "sg",
     "numerics": "num", "optimize": "opt", "ml": "ml", "rand": "rnd",
     "format": "fmt", "dataframe": "dfm", "distributions": "dz",
     "tests": "hyp", "timeseries": "tsx", "nn": "nn",
+    "creation": "crt", "advanced": "adv", "ufunc": "uf", "aggx": "agg",
+    "random": "gen", "linalgx": "lx", "fftx": "fx", "poly": "poly",
+    "npyio": "nio",
 }
 # when two modules define the same public name, the owner wins
 OWNERS = {
     "min": "stats", "max": "stats",
+    "nanpercentile": "stats",
+    "einsum": "linalg",
+    "fft": "numerics",
+    "choose": "distributions",
+    "select": "ops",
+    "average": "aggx",
+    "trapezoid": "aggx",
     "flatten": "manip",
     "unique": "manip",
     "describe": "stats",
@@ -78,6 +90,15 @@ import "nn" as nn;
 import "rand" as rnd;
 import "format" as fmt;
 import "dataframe" as dfm;
+import "creation" as crt;
+import "advanced" as adv;
+import "ufunc" as uf;
+import "aggx" as agg;
+import "random" as gen;
+import "linalgx" as lx;
+import "fftx" as fx;
+import "poly" as poly;
+import "npyio" as nio;
 '''
 
 SECTION_TITLES = {
@@ -99,6 +120,15 @@ SECTION_TITLES = {
     "rand": "rand: seeded randomness & distributions",
     "format": "format: number & table rendering",
     "dataframe": "dataframe: Series & DataFrame",
+    "creation": "creation: array constructors (diagflat, tri, indices, buffers)",
+    "advanced": "advanced: along-axis gather/scatter, masks & block assembly",
+    "ufunc": "ufunc: decomposing ufuncs and reduce/accumulate/outer/at",
+    "aggx": "aggx: NaN-aware quantiles, averages, histograms & search",
+    "random": "random: Generator API, PCG32 & MT19937 bit generators",
+    "linalgx": "linalgx: inner products, matrix chains & general einsum",
+    "fftx": "fftx: N-dimensional FFT, rfftn, hfft & frequency grids",
+    "poly": "poly: polynomial arithmetic, companion matrix & roots",
+    "npyio": "npyio: .npy/.npz containers and text tables",
 }
 
 # public fn name(params) -> ret {

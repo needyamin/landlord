@@ -37,6 +37,15 @@ MODULES = [
     ("format", "float formatting and aligned tables"),
     ("dataframe", "Series and DataFrame: reshape, join, group, roll, CSV / JSON"),
     ("mathf", "internal scalar-math wrappers (shadowing-free)"),
+    ("creation", "diagflat, tri, triangle indices, coordinate grids, buffers, geomspace"),
+    ("advanced", "along-axis gather / scatter, index meshes, mask writes, block assembly"),
+    ("ufunc", "frexp, ldexp, modf, divmod, fmax / fmin, reduce / accumulate / outer / at"),
+    ("aggx", "NaN-aware quantiles, running totals, weighted mean, histograms, search"),
+    ("random", "SeedSequence, PCG32, MT19937, Generator, default_rng"),
+    ("linalgx", "inner, vdot, matrix chains, general einsum"),
+    ("fftx", "N-dimensional FFT, real transforms, Hermitian pair, frequency grids"),
+    ("poly", "polynomial arithmetic, companion matrix, roots"),
+    ("npyio", ".npy / .npz containers and text tables"),
 ]
 INTERNAL = {"mathf"}
 

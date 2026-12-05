@@ -37,6 +37,15 @@ import "nn" as nn;
 import "rand" as rnd;
 import "format" as fmt;
 import "dataframe" as dfm;
+import "creation" as crt;
+import "advanced" as adv;
+import "ufunc" as uf;
+import "aggx" as agg;
+import "random" as gen;
+import "linalgx" as lx;
+import "fftx" as fx;
+import "poly" as poly;
+import "npyio" as nio;
 
 
 // ---------------------------------------------------------------------------
@@ -161,17 +170,32 @@ public fn shape_str(shape: list) -> string {
 public fn array_str(a, precision: int = 4) -> string {
     return core.array_str(a, precision);
 }
+public fn resolve_dtype(name) -> string {
+    return core.resolve_dtype(name);
+}
+public fn dtype_bits(name: string) -> int {
+    return core.dtype_bits(name);
+}
+public fn wrap_int(v: int, bits: int, signed: bool) -> int {
+    return core.wrap_int(v, bits, signed);
+}
+public fn dtype_info(dtype = null) -> map {
+    return core.dtype_info(dtype);
+}
 public fn finfo(dtype = null) {
     return core.finfo(dtype);
 }
 public fn iinfo(dtype = null) {
     return core.iinfo(dtype);
 }
+public fn promote_types(t1, t2) -> string {
+    return core.promote_types(t1, t2);
+}
 public fn result_type(a, b) {
     return core.result_type(a, b);
 }
-public fn can_cast(a, b) -> bool {
-    return core.can_cast(a, b);
+public fn can_cast(a, b, casting: string = "safe") -> bool {
+    return core.can_cast(a, b, casting);
 }
 
 
@@ -1448,6 +1472,9 @@ public fn polyint(coeffs, k: float = 0.0) {
 public fn polyroots(coeffs) {
     return num.polyroots(coeffs);
 }
+public fn fft_any(re: list, im: list) -> list {
+    return num.fft_any(re, im);
+}
 public fn fft_any_len(a) {
     return num.fft_any_len(a);
 }
@@ -1861,4 +1888,346 @@ public fn json_stringify(v) -> string {
 }
 public fn read_json_df(path: string) {
     return dfm.read_json_df(path);
+}
+
+
+// ---------------------------------------------------------------------------
+// creation: array constructors (diagflat, tri, indices, buffers)
+// ---------------------------------------------------------------------------
+
+public fn shape_size(shape: list) -> int {
+    return crt.shape_size(shape);
+}
+public fn empty(shape: list, dtype: string = "float64") {
+    return crt.empty(shape, dtype);
+}
+public fn empty_like(a, dtype = null) {
+    return crt.empty_like(a, dtype);
+}
+public fn identity(n: int, dtype: string = "float64") {
+    return crt.identity(n, dtype);
+}
+public fn diagflat(v, k: int = 0) {
+    return crt.diagflat(v, k);
+}
+public fn tri(n: int, m = null, k: int = 0, dtype: string = "float64") {
+    return crt.tri(n, m, k, dtype);
+}
+public fn triu_indices(n: int, k: int = 0, m = null) {
+    return crt.triu_indices(n, k, m);
+}
+public fn tril_indices(n: int, k: int = 0, m = null) {
+    return crt.tril_indices(n, k, m);
+}
+public fn indices(dims: list, dtype: string = "int64") {
+    return crt.indices(dims, dtype);
+}
+public fn fromfunction(f, shape: list, dtype: string = "float64") {
+    return crt.fromfunction(f, shape, dtype);
+}
+public fn fromiter(values, dtype: string = "float64", count = null) {
+    return crt.fromiter(values, dtype, count);
+}
+public fn frombuffer(buf, dtype: string = "float64", count = null, offset: int = 0) {
+    return crt.frombuffer(buf, dtype, count, offset);
+}
+public fn decode_at(buf, at: int, canon: string) {
+    return crt.decode_at(buf, at, canon);
+}
+public fn half_bits_to_float(bits: int) -> float {
+    return crt.half_bits_to_float(bits);
+}
+public fn storage_of(canon: string) -> string {
+    return crt.storage_of(canon);
+}
+public fn geomspace(start: float, stop: float, num: int, endpoint: bool = true) {
+    return crt.geomspace(start, stop, num, endpoint);
+}
+public fn asarray(a, dtype = null) {
+    return crt.asarray(a, dtype);
+}
+public fn atleast_3d(a) {
+    return crt.atleast_3d(a);
+}
+
+
+// ---------------------------------------------------------------------------
+// advanced: along-axis gather/scatter, masks & block assembly
+// ---------------------------------------------------------------------------
+
+public fn take_along_axis(a, indices, axis) {
+    return adv.take_along_axis(a, indices, axis);
+}
+public fn put_along_axis(a, indices, values, axis) {
+    return adv.put_along_axis(a, indices, values, axis);
+}
+public fn ix_(arrays: list) -> list {
+    return adv.ix_(arrays);
+}
+public fn choose_index(index, choices: list) {
+    return adv.choose_index(index, choices);
+}
+public fn extract(condition, a) {
+    return adv.extract(condition, a);
+}
+public fn place(a, mask, vals) {
+    return adv.place(a, mask, vals);
+}
+public fn putmask(a, mask, vals) {
+    return adv.putmask(a, mask, vals);
+}
+public fn broadcast_arrays(arrays: list) -> list {
+    return adv.broadcast_arrays(arrays);
+}
+public fn block(nested) {
+    return adv.block(nested);
+}
+public fn column_stack(arrays: list) {
+    return adv.column_stack(arrays);
+}
+public fn hsplit(a, n: int) {
+    return adv.hsplit(a, n);
+}
+public fn vsplit(a, n: int) {
+    return adv.vsplit(a, n);
+}
+public fn dsplit(a, n: int) {
+    return adv.dsplit(a, n);
+}
+
+
+// ---------------------------------------------------------------------------
+// ufunc: decomposing ufuncs and reduce/accumulate/outer/at
+// ---------------------------------------------------------------------------
+
+public fn frexp(a) {
+    return uf.frexp(a);
+}
+public fn ldexp(a, exponent) {
+    return uf.ldexp(a, exponent);
+}
+public fn modf(a) {
+    return uf.modf(a);
+}
+public fn divmod(a, b) {
+    return uf.divmod(a, b);
+}
+public fn fmax(a, b) {
+    return uf.fmax(a, b);
+}
+public fn fmin(a, b) {
+    return uf.fmin(a, b);
+}
+public fn ufunc_reduce(a, op: string, axis = null) {
+    return uf.ufunc_reduce(a, op, axis);
+}
+public fn ufunc_accumulate(a, op: string, axis = null) {
+    return uf.ufunc_accumulate(a, op, axis);
+}
+public fn ufunc_outer(a, b, op: string = "multiply") {
+    return uf.ufunc_outer(a, b, op);
+}
+public fn ufunc_at(a, indices, values, op: string = "add") {
+    return uf.ufunc_at(a, indices, values, op);
+}
+
+
+// ---------------------------------------------------------------------------
+// aggx: NaN-aware quantiles, averages, histograms & search
+// ---------------------------------------------------------------------------
+
+public fn nanquantile(a, q: float) {
+    return agg.nanquantile(a, q);
+}
+public fn nanquantile_axis(a, q: float, axis = 0) {
+    return agg.nanquantile_axis(a, q, axis);
+}
+public fn nancumsum(a, axis = null) {
+    return agg.nancumsum(a, axis);
+}
+public fn nancumprod(a, axis = null) {
+    return agg.nancumprod(a, axis);
+}
+public fn average(a, weights = null, axis = null, returned: bool = false) {
+    return agg.average(a, weights, axis, returned);
+}
+public fn histogram(a, bins = 10, bin_range = null, density: bool = false, weights = null) {
+    return agg.histogram(a, bins, bin_range, density, weights);
+}
+public fn histogramdd(points, bins = 4) {
+    return agg.histogramdd(points, bins);
+}
+public fn searchsorted(a, v, side: string = "left") {
+    return agg.searchsorted(a, v, side);
+}
+public fn ediff1d(a, to_end = null, to_begin = null) {
+    return agg.ediff1d(a, to_end, to_begin);
+}
+public fn trapezoid(y, x = null, dx: float = 1.0, axis = null) {
+    return agg.trapezoid(y, x, dx, axis);
+}
+
+
+// ---------------------------------------------------------------------------
+// random: Generator API, PCG32 & MT19937 bit generators
+// ---------------------------------------------------------------------------
+
+public fn limbs64(x: int) -> list {
+    return gen.limbs64(x);
+}
+public fn from_limbs(l: list) -> int {
+    return gen.from_limbs(l);
+}
+public fn mul64(a: int, b: int) -> int {
+    return gen.mul64(a, b);
+}
+public fn SeedSequence(seed = null, words: int = 4) -> list {
+    return gen.SeedSequence(seed, words);
+}
+public fn default_rng(seed = null) {
+    return gen.default_rng(seed);
+}
+public fn legacy_rng(seed = null) {
+    return gen.legacy_rng(seed);
+}
+
+
+// ---------------------------------------------------------------------------
+// linalgx: inner products, matrix chains & general einsum
+// ---------------------------------------------------------------------------
+
+public fn inner(a, b) {
+    return lx.inner(a, b);
+}
+public fn vdot(a, b) {
+    return lx.vdot(a, b);
+}
+public fn multi_dot(arrays: list) {
+    return lx.multi_dot(arrays);
+}
+public fn einsum_path(arrays: list) -> list {
+    return lx.einsum_path(arrays);
+}
+public fn einsum_multi(spec: string, arrays: list) {
+    return lx.einsum_multi(spec, arrays);
+}
+
+
+// ---------------------------------------------------------------------------
+// fftx: N-dimensional FFT, rfftn, hfft & frequency grids
+// ---------------------------------------------------------------------------
+
+public fn split_complex(c) {
+    return fx.split_complex(c);
+}
+public fn join_complex(re: list, im: list, shape: list) {
+    return fx.join_complex(re, im, shape);
+}
+public fn fftn(a, axes = null) {
+    return fx.fftn(a, axes);
+}
+public fn ifftn(c, axes = null) {
+    return fx.ifftn(c, axes);
+}
+public fn rfftn(a, axes = null) {
+    return fx.rfftn(a, axes);
+}
+public fn irfftn(c, s = null, axes = null) {
+    return fx.irfftn(c, s, axes);
+}
+public fn hfft(a, n = null) {
+    return fx.hfft(a, n);
+}
+public fn ihfft(a, n = null) {
+    return fx.ihfft(a, n);
+}
+public fn fftfreq(n: int, d: float = 1.0) {
+    return fx.fftfreq(n, d);
+}
+public fn rfftfreq(n: int, d: float = 1.0) {
+    return fx.rfftfreq(n, d);
+}
+
+
+// ---------------------------------------------------------------------------
+// poly: polynomial arithmetic, companion matrix & roots
+// ---------------------------------------------------------------------------
+
+public fn polytrim(p) {
+    return poly.polytrim(p);
+}
+public fn polydegree(p) -> int {
+    return poly.polydegree(p);
+}
+public fn polyadd(a, b) {
+    return poly.polyadd(a, b);
+}
+public fn polysub(a, b) {
+    return poly.polysub(a, b);
+}
+public fn polymul(a, b) {
+    return poly.polymul(a, b);
+}
+public fn polypow(a, n: int) {
+    return poly.polypow(a, n);
+}
+public fn polydiv(a, b) {
+    return poly.polydiv(a, b);
+}
+public fn deriv(p, m: int = 1) {
+    return poly.deriv(p, m);
+}
+public fn integ(p, m: int = 1, k: float = 0.0) {
+    return poly.integ(p, m, k);
+}
+public fn polycompanion(p) {
+    return poly.polycompanion(p);
+}
+public fn polyfromroots(roots) {
+    return poly.polyfromroots(roots);
+}
+public fn poly_eval(p, x) {
+    return poly.poly_eval(p, x);
+}
+public fn poly_roots(p) {
+    return poly.poly_roots(p);
+}
+
+
+// ---------------------------------------------------------------------------
+// npyio: .npy/.npz containers and text tables
+// ---------------------------------------------------------------------------
+
+public fn descr_of(canon: string) -> string {
+    return nio.descr_of(canon);
+}
+public fn dtype_of_descr(descr: string) -> string {
+    return nio.dtype_of_descr(descr);
+}
+public fn npy_hex(a) {
+    return nio.npy_hex(a);
+}
+public fn parse_npy(buf) {
+    return nio.parse_npy(buf);
+}
+public fn save(path: string, a) {
+    return nio.save(path, a);
+}
+public fn load(path: string) {
+    return nio.load(path);
+}
+public fn savez(path: string, arrays: map) {
+    return nio.savez(path, arrays);
+}
+public fn savez_compressed(path: string, arrays: map) {
+    return nio.savez_compressed(path, arrays);
+}
+public fn load_npz(path: string) {
+    return nio.load_npz(path);
+}
+public fn loadtxt(path: string, delimiter = null, skiprows: int = 0, dtype: string = "float64") {
+    return nio.loadtxt(path, delimiter, skiprows, dtype);
+}
+public fn savetxt(path: string, a, fmt: string = "%.6f", delimiter: string = " ") {
+    return nio.savetxt(path, a, fmt, delimiter);
 }

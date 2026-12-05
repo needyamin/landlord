@@ -1,0 +1,145 @@
+Phase 1 — Advanced Data Types
+- Implement complex64 and complex128 data types.
+- Implement unsigned integer types (uint8, uint16, uint32, uint64).
+- Add fixed-width integer types (int8, int16, int32, int64).
+- Implement extended floating-point types where supported.
+- Implement structured and record arrays.
+- Improve dtype promotion and casting rules.
+- Add safe, unsafe, and same-kind casting modes.
+- Implement byte-order and endian support.
+Phase 2 — Advanced Array Memory Management
+- Implement zero-copy array views.
+- Implement strided array storage.
+- Support non-contiguous arrays.
+- Implement C-contiguous and Fortran-contiguous layouts.
+- Add memory-sharing detection.
+- Implement memory-mapped arrays.
+- Add efficient array copying and memory allocation.
+- Implement read-only array views.
+- Support negative-stride views.
+Phase 3 — Complete Array Creation API
+- Implement diag, diagflat, and tri.
+- Implement triu_indices and tril_indices.
+- Implement indices and fromfunction.
+- Implement fromiter and frombuffer.
+- Implement geomspace and logspace.
+- Implement meshgrid with indexing options.
+- Implement vander.
+- Add advanced identity and empty-array constructors.
+- Improve array-like object conversion.
+Phase 4 — Advanced Indexing and Manipulation
+- Implement complete NumPy-style advanced indexing.
+- Support mixed integer-array and slice indexing.
+- Implement ix_ for cross-product indexing.
+- Implement take_along_axis and put_along_axis.
+- Implement choose, select, and extract.
+- Implement place and putmask.
+- Add broadcast_arrays.
+- Improve broadcast_shapes.
+- Implement block and column_stack.
+- Implement dsplit, hsplit, and vsplit.
+- Add complete reshape and transpose compatibility.
+Phase 5 — Universal Functions (Ufuncs)
+- Implement the complete NumPy-style ufunc interface.
+- Support out parameters for reusable output arrays.
+- Support where conditions in ufunc operations.
+- Implement reduce, accumulate, reduceat, and outer.
+- Add at operations for indexed updates.
+- Implement frexp and ldexp.
+- Implement modf and divmod.
+- Implement maximum, minimum, fmax, and fmin.
+- Add complete floating-point mathematical functions.
+- Implement complex mathematical functions.
+- Add logical, bitwise, and comparison ufuncs.
+- Improve floating-point error handling.
+Phase 6 — Advanced Reduction and Statistics Primitives
+- Implement nanargmin and nanargmax.
+- Implement nancumsum and nancumprod.
+- Implement nanquantile and nanpercentile.
+- Implement quantile and percentile interpolation methods.
+- Add average with weights.
+- Implement cov and corrcoef.
+- Implement histogram, histogram2d, and histogramdd.
+- Add bincount and digitize.
+- Implement searchsorted.
+- Add ediff1d and trapezoid.
+Phase 7 — Random Number Generation
+- Implement the Generator API.
+- Implement the BitGenerator architecture.
+- Add PCG64 and PCG64DXSM generators.
+- Add MT19937 and Philox generators.
+- Implement reproducible random states.
+- Add default_rng.
+- Implement integers, choice, shuffle, and permutation.
+- Implement multivariate normal distributions.
+- Add beta, gamma, binomial, exponential, geometric, and other distributions.
+- Implement random sampling with replacement and without replacement.
+Phase 8 — Complete Linear Algebra
+- Improve matmul and dot compatibility.
+- Implement tensordot.
+- Implement einsum.
+- Implement einsum_path.
+- Add inner, outer, vdot, and kron.
+- Implement multi_dot.
+- Add complete QR decomposition.
+- Improve SVD and eigenvalue decomposition.
+- Implement matrix_rank.
+- Implement matrix_power.
+- Add cond and norm compatibility.
+- Implement solve, lstsq, inv, and pinv improvements.
+- Add batched matrix operations.
+- Improve numerical stability and singular matrix handling.
+Phase 9 — Complete FFT Module
+- Support arbitrary-length FFT inputs.
+- Implement fft, ifft, rfft, and irfft.
+- Implement fft2, ifft2, rfft2, and irfft2.
+- Implement fftn, ifftn, rfftn, and irfftn.
+- Implement hfft and ihfft.
+- Add fftfreq and rfftfreq.
+- Implement fftshift and ifftshift.
+- Support FFT axis selection.
+- Add FFT normalization modes.
+- Improve FFT performance and memory efficiency.
+Phase 10 — Polynomial and Numerical Utilities
+- Expand polynomial operations.
+- Implement polynomial fitting and evaluation.
+- Add polynomial roots and derivatives.
+- Implement polynomial integration.
+- Support polynomial arithmetic and composition.
+- Improve interpolation utilities.
+- Add numerical differentiation.
+- Improve numerical integration utilities.
+- Add stable floating-point comparison utilities.
+Phase 11 — Array Input, Output and Interoperability
+- Implement NumPy-compatible .npy file support.
+- Implement .npz archive support.
+- Add compressed .npz support.
+- Implement save and load.
+- Implement savez and savez_compressed.
+- Add fromfile and tofile.
+- Implement loadtxt and savetxt.
+- Support memory-mapped file loading.
+- Add binary buffer interoperability.
+- Implement C-compatible array data exchange.
+Phase 12 — Performance and Optimization
+- Implement SIMD-accelerated mathematical operations.
+- Add multithreaded array computations.
+- Optimize cache-friendly memory access.
+- Implement optimized matrix multiplication.
+- Improve reduction performance.
+- Optimize array allocation and reuse.
+- Add parallel sorting algorithms.
+- Optimize broadcasting for large arrays.
+- Add large-array and memory stress tests.
+- Benchmark against NumPy across equivalent workloads.
+Phase 13 — NumPy API Compatibility and Validation
+- Establish a comprehensive NumPy API compatibility matrix.
+- Standardize function signatures and optional arguments.
+- Implement NumPy-compatible shape and axis behavior.
+- Match dtype promotion and casting behavior.
+- Match exception and floating-point behavior where practical.
+- Add differential tests against NumPy.
+- Add randomized property-based tests.
+- Validate numerical accuracy and edge cases.
+- Maintain compatibility across Spid3r tree, VM, and native backends.
+- Publish API coverage and performance reports.

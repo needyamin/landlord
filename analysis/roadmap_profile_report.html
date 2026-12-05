@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landlord — NumPy Compatibility Roadmap: Profile Report</title>
+<style>
+  :root {
+    --ink: #16191d;
+    --ink-2: #3d444d;
+    --ink-3: #6b747e;
+    --rule: #d8dde3;
+    --rule-2: #eceff2;
+    --bg: #ffffff;
+    --bg-2: #f6f8fa;
+    --accent: #1f4e79;
+    --warn: #8a3b12;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    padding: 48px 24px 72px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+    font-size: 16px;
+    line-height: 1.62;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; }
+
+  /* ---------- masthead ---------- */
+  .masthead { border-bottom: 3px solid var(--ink); padding-bottom: 18px; margin-bottom: 8px; }
+  .kicker {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11px; letter-spacing: .13em; text-transform: uppercase;
+    color: var(--ink-3); margin: 0 0 10px;
+  }
+  h1 { font-size: 31px; line-height: 1.2; margin: 0 0 12px; font-weight: 600; letter-spacing: -0.01em; }
+  .thesis {
+    font-size: 18px; line-height: 1.5; color: var(--ink-2);
+    margin: 0; padding-left: 14px; border-left: 3px solid var(--accent);
+  }
+  .meta {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11.5px; color: var(--ink-3); margin: 18px 0 0; line-height: 1.8;
+  }
+  .meta span { white-space: nowrap; }
+  .meta .sep { color: var(--rule); margin: 0 8px; }
+
+  /* ---------- headings ---------- */
+  h2 {
+    font-size: 13px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    letter-spacing: .12em; text-transform: uppercase; color: var(--accent);
+    margin: 44px 0 14px; padding-bottom: 6px; border-bottom: 1px solid var(--rule);
+    font-weight: 600;
+  }
+  h3 { font-size: 17px; margin: 26px 0 6px; font-weight: 600; line-height: 1.35; }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; }
+  li { margin-bottom: 8px; }
+  strong { font-weight: 600; }
+  code, .num {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.88em;
+  }
+  code { background: var(--bg-2); padding: 1px 4px; border-radius: 2px; border: 1px solid var(--rule-2); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- executive summary ---------- */
+  .exec { background: var(--bg-2); border: 1px solid var(--rule); padding: 22px 26px 8px; margin-top: 6px; }
+  .exec ul { list-style: none; padding: 0; margin: 0; }
+  .exec li {
+    padding: 10px 0 10px 0; border-bottom: 1px solid var(--rule-2);
+    margin: 0; font-size: 15.5px; line-height: 1.55;
+  }
+  .exec li:last-child { border-bottom: 0; }
+  .exec .figure {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px; color: var(--accent); display: block; margin-bottom: 3px;
+    letter-spacing: .02em;
+  }
+
+  /* ---------- tables ---------- */
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 18px; font-size: 14px; }
+  caption {
+    caption-side: top; text-align: left; font-size: 11.5px;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--ink-3); letter-spacing: .04em; padding-bottom: 7px;
+  }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
+  thead th {
+    border-bottom: 1.5px solid var(--ink-3); border-top: 1.5px solid var(--ink-3);
+    font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--ink-2); font-weight: 600;
+  }
+  tbody tr:last-child td { border-bottom: 1.5px solid var(--ink-3); }
+  td.n, th.n { text-align: right; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .t-key { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--ink-2); }
+
+  /* severity chips */
+  .sev {
+    display: inline-block; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase;
+    padding: 2px 7px; border: 1px solid var(--ink-3); color: var(--ink-2);
+    border-radius: 2px; white-space: nowrap;
+  }
+  .sev.high { border-color: var(--warn); color: var(--warn); font-weight: 600; }
+
+  /* ---------- findings ---------- */
+  .findings { counter-reset: f; }
+  .finding { padding: 0 0 4px 0; margin: 0 0 22px; }
+  .finding h3 { display: flex; gap: 10px; align-items: baseline; margin-top: 0; }
+  .finding h3 .idx {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12px; color: var(--ink-3); flex: 0 0 auto; padding-top: 3px;
+  }
+  .finding p { margin-left: 30px; }
+  .sowhat {
+    margin-left: 30px; font-size: 14.5px; color: var(--ink-2);
+    border-left: 2px solid var(--rule); padding-left: 12px; margin-bottom: 0;
+  }
+  .sowhat b { color: var(--ink); }
+
+  /* ---------- caveat callout ---------- */
+  .caveat {
+    border: 1px solid var(--rule); border-left: 3px solid var(--warn);
+    background: var(--bg-2); padding: 16px 20px; margin: 16px 0 18px; font-size: 14.5px;
+  }
+  .caveat p:last-child { margin-bottom: 0; }
+  .caveat .label {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--warn); display: block; margin-bottom: 6px; font-weight: 600;
+  }
+
+  /* ---------- misc ---------- */
+  a { color: var(--accent); text-decoration: none; border-bottom: 1px solid rgba(31,78,121,.35); }
+  a:hover { border-bottom-color: var(--accent); }
+  .companion { font-size: 14px; color: var(--ink-2); margin: 14px 0 0; }
+  footer {
+    margin-top: 52px; padding-top: 14px; border-top: 1px solid var(--rule);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11px; color: var(--ink-3); line-height: 1.9;
+  }
+  hr.soft { border: 0; border-top: 1px solid var(--rule-2); margin: 26px 0; }
+
+  /* ---------- print ---------- */
+  @media print {
+    body { padding: 0; font-size: 10.5pt; line-height: 1.45; color: #000; }
+    .wrap { max-width: none; }
+    h1 { font-size: 20pt; }
+    .thesis { font-size: 12pt; }
+    h2 { margin-top: 22pt; page-break-after: avoid; }
+    h3 { page-break-after: avoid; }
+    .exec, .caveat { background: none; }
+    .exec { border-left: 2px solid #000; border-right: 0; border-top: 0; border-bottom: 0; padding: 0 0 0 12pt; }
+    table, .finding, .caveat, .exec li { page-break-inside: avoid; }
+    thead { display: table-header-group; }
+    a { color: #000; border-bottom: 0; }
+    a[href]::after { content: " (" attr(href) ")"; font-size: 8pt; color: #555; }
+    footer { page-break-before: auto; }
+    @page { margin: 18mm 16mm; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ==================== 1. TITLE + THESIS ==================== -->
+  <div class="masthead">
+    <p class="kicker">Dataset Profile Report &middot; Specification Data</p>
+    <h1>Landlord &times; NumPy Compatibility Roadmap</h1>
+    <p class="thesis">The roadmap is 132 items of near-identical size but wildly unequal risk: the two smallest phases gate 79.5% of the backlog, a third of the named NumPy surface already exists in <code>src/</code>, and the only column that could measure progress carries zero information.</p>
+    <p class="meta">
+      <span>Generated 2026-12-05</span><span class="sep">|</span>
+      <span>Analyst: 智数分析专家团 / Rex</span><br>
+      <span>Dataset: 132 rows &times; 11 columns</span><span class="sep">|</span>
+      <span>Source: <code>analysis/landlord_numpy_roadmap.csv</code></span><span class="sep">|</span>
+      <span>Scope: structure, not progress</span>
+    </p>
+  </div>
+
+  <!-- ==================== 2. EXECUTIVE SUMMARY ==================== -->
+  <h2>Executive Summary</h2>
+  <div class="exec">
+    <ul>
+      <li>
+        <span class="figure">0.0% complete &mdash; 132 of 132 items open</span>
+        The <code>status</code> column has exactly one value. There is no completion signal in this dataset, and no progress metric can be computed from it. Any burn-down built on it would be an artifact.
+      </li>
+      <li>
+        <span class="figure">17 items (12.9%) gate 105 items (79.5%)</span>
+        Phases 1 and 2 &mdash; the two smallest in the roadmap &mdash; are prerequisites for roughly four fifths of the backlog. Sequencing them late costs rework across the other eleven phases.
+      </li>
+      <li>
+        <span class="figure">44 of 123 named symbols (35.8%) already exist</span>
+        Over a third of the NumPy API names the roadmap references are already defined in <code>src/</code>. Phase 8 is largely hardening; dtype (0/10), indexing (1/8) and io (0/6) are genuinely empty.
+      </li>
+      <li>
+        <span class="figure">20 items (15.2%) have no owning module</span>
+        Only <code>io</code> and <code>performance</code> lack a module. No <code>.npy</code>/<code>.npz</code> token exists anywhere in <code>src/</code>, so Phase 11 is new-module plus new-binary-format work, not ten routine additions.
+      </li>
+      <li>
+        <span class="figure">Phase 12 holds 4 of 14 L items (40% vs 10.6% baseline)</span>
+        Effort is concentrated in the phase that is sequenced last and depends on five others. Seven of thirteen phases contain no L item at all, so an item-count plan systematically hides where the work is.
+      </li>
+      <li>
+        <span class="figure">Phase 13 requires 122 upstream items (92.4%)</span>
+        It is a release gate, not a workstream. Its first item &mdash; the API compatibility matrix &mdash; is the roadmap's most useful artifact and is currently scheduled as its last.
+      </li>
+    </ul>
+  </div>
+
+  <!-- ==================== 3. DATASET OVERVIEW ==================== -->
+  <h2>Dataset Overview</h2>
+
+  <p>This is not telemetry. It is a <strong>normalized specification</strong>: one row per checkbox item from the roadmap document, with derived structural attributes (verb, capability area, complexity class, character length) and one evidence attribute (<code>has_module</code>, whether a corresponding module exists in <code>src/</code>). Thirteen phases, 132 items, 5,056 characters of item text.</p>
+
+  <div class="caveat">
+    <span class="label">Structural caveat — read before any number below</span>
+    <p>The <code>status</code> column contains a single value (<code>open</code>) repeated 132 times. It has <strong>zero variance</strong>. Completion is therefore structurally 0.0% for the dataset and 0.0% for all 13 of 13 phases, and that figure carries no information about actual project state. Everything in this report measures <strong>scope shape, coupling and overlap with existing code</strong> &mdash; never progress.</p>
+  </div>
+
+  <table>
+    <caption>Table 1 &mdash; Profile metrics (all values from <code>profile_metrics.json</code>)</caption>
+    <thead>
+      <tr><th>Dimension</th><th>Value</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Rows &times; columns</td><td class="t-key">132 &times; 11 &nbsp;(0 nulls, 0 empty in all analytical columns)</td></tr>
+      <tr><td>Phases</td><td class="t-key">13 &mdash; items per phase 8&ndash;14, mean 10.15, sd 1.52</td></tr>
+      <tr><td>Item text volume</td><td class="t-key">5,056 chars &mdash; median 37, range 16&ndash;75, CV 29.3%</td></tr>
+      <tr><td>Completion</td><td class="t-key">0 / 132 (0.0%); 13 / 13 phases at 0.0%; <strong>zero-variance status</strong></td></tr>
+      <tr><td>Complexity mix (S / M / L)</td><td class="t-key">51 (38.6%) / 67 (50.8%) / 14 (10.6%)</td></tr>
+      <tr><td>Verb mix</td><td class="t-key">Implement 66 (50.0%), Add 34 (25.8%), 11 other verbs 32 (24.2%)</td></tr>
+      <tr><td>Capability areas</td><td class="t-key">16 &mdash; largest linalg 14 (10.6%), ufunc 12 (9.1%), then 5 areas at 10</td></tr>
+      <tr><td>Module coverage (<code>has_module</code>)</td><td class="t-key">112 TRUE (84.9%) / 20 FALSE (15.2%) &mdash; <code>io</code>, <code>performance</code></td></tr>
+      <tr><td>Named API coverage</td><td class="t-key">44 / 123 symbols present (35.8%), across 29 items (22.0% of rows)</td></tr>
+      <tr><td>Dependency model</td><td class="t-key">32 ordering-derived edges; critical path 5 phases (1&rarr;4&rarr;6&rarr;10&rarr;13)</td></tr>
+      <tr><td>Phase concentration</td><td class="t-key">Top-3 phases (8, 5, 4) hold 28.0% of items</td></tr>
+    </tbody>
+  </table>
+
+  <p class="companion">A companion dashboard renders these same metrics visually &mdash; <a href="roadmap_profile_dashboard.html">analysis/roadmap_profile_dashboard.html</a>. It covers the identical aggregates; this report carries the argument, not the charts.</p>
+
+  <!-- ==================== 4. KEY FINDINGS ==================== -->
+  <h2>Key Findings</h2>
+
+  <div class="findings">
+
+    <div class="finding">
+      <h3><span class="idx">01</span> Status is degenerate, so 0.0% is the only honest completion figure</h3>
+      <p>All 132 items are <code>open</code>. The column has zero variance and no history. 13 of 13 phases report 0.0%.</p>
+      <p class="sowhat"><b>So what:</b> progress cannot be read from this dataset at all &mdash; not "little progress", but <em>no measurement</em>. Any visual implying trajectory would be fabricated. The dataset's usable signal is entirely structural.</p>
+    </div>
+
+    <div class="finding">
+      <h3><span class="idx">02</span> Item counts are near-uniform; effort is not</h3>
+      <p>Phase sizes span only 8&ndash;14 items (mean 10.15, sd 1.52, CV roughly 15%). But Phase 12 holds <strong>4 of the 14 L items (40%)</strong> &mdash; 3.8&times; the 10.6% baseline &mdash; and <strong>7 of 13 phases contain no L item at all</strong>.</p>
+      <p class="sowhat"><b>So what:</b> an item-count plan flattens the risk profile by construction. Equal bars in a chart are not equal work; the one phase with real concentration reads as average.</p>
+    </div>
+
+    <div class="finding">
+      <h3><span class="idx">03</span> Over a third of the named NumPy surface already exists</h3>
+      <p>44 of 123 API names the roadmap references are already defined as <code>fn &lt;name&gt;(</code> somewhere in <code>src/</code> (aggregators excluded). By area: linalg <strong>16/20 (80%)</strong>, statistics 8/15 (53%), fft 5/17 (29%). Conversely dtype <strong>0/10</strong>, indexing <strong>1/8</strong> and io <strong>0/6</strong> are genuinely empty.</p>
+      <p class="sowhat"><b>So what:</b> Phase 8 is mostly hardening and wiring, not construction. The phases that look routine by item count (dtype, indexing, io) are the ones with nothing underneath them.</p>
+    </div>
+
+    <div class="finding">
+      <h3><span class="idx">04</span> Only two capability areas lack an owning module &mdash; and both are late</h3>
+      <p><code>io</code> and <code>performance</code> account for all 20 items with <code>has_module = FALSE</code> (15.2%). No <code>.npy</code> or <code>.npz</code> token appears anywhere in <code>src/</code>. <code>format.mt</code> is a display formatter &mdash; a naming false-friend, not a file format. <code>dataframe.mt</code>'s file helpers are tabular, not array serialization.</p>
+      <p class="sowhat"><b>So what:</b> two of thirteen phases are module-creation projects wearing the same "10 items" label as phases that only extend existing modules. Phase 11 hides a binary-format design problem behind six S-class items.</p>
+    </div>
+
+    <div class="finding">
+      <h3><span class="idx">05</span> The two smallest phases are the most leveraged</h3>
+      <p>Phase 1 (8 items, 6.1%) and Phase 2 (9 items, 6.8%) each gate <strong>105 downstream items (79.5%)</strong>. Phase 1 contains <strong>zero L items</strong> and 7 of 8 are M &mdash; promotion, casting and strides, whose churn ripples into ufuncs, reductions, linalg and FFT, reads as a small phase.</p>
+      <p class="sowhat"><b>So what:</b> 12.9% of the backlog controls the other 79.5%. Every day those two phases stay open, the remaining eleven phases are being built on interfaces that will move.</p>
+    </div>
+
+    <div class="finding">
+      <h3><span class="idx">06</span> Phase 13 is a release gate, not a workstream</h3>
+      <p>122 of 132 items (92.4%) must close before it. The critical path is only five phases long (1&rarr;4&rarr;6&rarr;10&rarr;13), i.e. 38% of the roadmap, over 32 inferred edges.</p>
+      <p class="sowhat"><b>So what:</b> Phase 13 as written cannot start in any meaningful sense until nearly everything else is done &mdash; including P13-01, the compatibility matrix, which is precisely the artifact that should be steering the earlier phases.</p>
+    </div>
+
+    <div class="finding">
+      <h3><span class="idx">07</span> Verb is not a scope signal</h3>
+      <p>75.8% of items are written additively (Implement 50.0%, Add 25.8%); 28 items (21.2%) use modify or harden verbs (Improve, Support, Optimize, Match, Standardize, Validate, Maintain). Yet <code>tensordot</code> and <code>einsum</code> already exist in <code>linalg.mt</code> &mdash; P08-03 reads, in full, "Implement einsum."</p>
+      <p class="sowhat"><b>So what:</b> "Implement" overstates greenfield work. Any effort estimate that reads the verb as the scope type will over-allocate to phases that mostly need tests and edge-case parity.</p>
+    </div>
+
+    <div class="finding">
+      <h3><span class="idx">08</span> Text length tracks abstraction and inverts the granularity intuition</h3>
+      <p>The most abstract phases have the longest items (P13 at 49.4 mean chars, P1 at 49.0) while the largest phase is the tersest (P8 at 31.1). Phase 7 holds both extremes: P07-09 at 75 chars (five distributions in one item) against P07-06, "Add default_rng.", at 16.</p>
+      <p class="sowhat"><b>So what:</b> scope variance peaks where the API is most numerous. Phase 7's ten items are not ten units of work &mdash; one is an architecture decision (a <code>BitGenerator</code> layer that <code>rand.mt</code>'s function-based design lacks) and one is a one-line constructor.</p>
+    </div>
+
+  </div>
+
+  <!-- ==================== 5. RISK REGISTER ==================== -->
+  <h2>Risk Register</h2>
+
+  <table>
+    <caption>Table 2 &mdash; Risks ordered by severity, each with its supporting metric</caption>
+    <thead>
+      <tr><th style="width:23%">Risk</th><th style="width:30%">Evidence</th><th style="width:11%">Severity</th><th style="width:36%">Mitigation</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>No way to measure progress</strong> &mdash; the tracking instrument is empty</td>
+        <td><code>status</code> has one value; 132/132 open; 13/13 phases at 0.0%; zero variance</td>
+        <td><span class="sev high">High</span></td>
+        <td>Add per-item status granularity (open / in&nbsp;progress / blocked / done) and a reason field before starting Phase 1. Without it, no later decision in this report can be evaluated.</td>
+      </tr>
+      <tr>
+        <td><strong>dtype + memory foundation sequenced late relative to its reach</strong></td>
+        <td>P1 8 items (6.1%), P2 9 items (6.8%); each gates 105 items (79.5%); P1 has 0 L items and 7/8 M</td>
+        <td><span class="sev high">High</span></td>
+        <td>Close P1 and P2 first. Freeze the promotion/casting table as a written artifact before any downstream phase starts, so later phases code against a fixed contract.</td>
+      </tr>
+      <tr>
+        <td><strong>io greenfield underestimated as ten routine items</strong></td>
+        <td>io 0/6 named symbols present; no <code>.npy</code>/<code>.npz</code> token in <code>src/</code>; 6 S + 4 M, 0 L; <code>format.mt</code> is a display formatter</td>
+        <td><span class="sev high">High</span></td>
+        <td>Reclassify Phase 11 as new-module plus binary-format specification. Estimate the format layer separately from the convenience readers, and add at least one L item so the cost is visible.</td>
+      </tr>
+      <tr>
+        <td><strong>Name-level API coverage mistaken for behavioural parity</strong></td>
+        <td>44/123 (35.8%) symbols present by name; <code>einsum</code> accepts at most 2 operands; FFT is radix-2 with power-of-two lengths</td>
+        <td><span class="sev high">High</span></td>
+        <td>Attach a fidelity level to each present symbol (absent / present / numpy-equivalent / differential-tested). A symbol that exists but is 2-operand-only is still open work.</td>
+      </tr>
+      <tr>
+        <td><strong>Performance work front-loaded with L items but sequenced last</strong></td>
+        <td>P12 holds 4 of 14 L items (40% vs 10.6%); depends on 5 phases, 64 upstream items; P12-10 benchmark has no target numbers</td>
+        <td><span class="sev">Medium&ndash;High</span></td>
+        <td>Split the four L items out of the phase so they are not averaged away. Note that P12-10 is unmeasurable before P13-06's differential harness exists &mdash; pull that harness earlier.</td>
+      </tr>
+      <tr>
+        <td><strong>Phase 7 is one architectural decision dressed as ten additive items</strong></td>
+        <td><code>rand.mt</code> is function-based with no <code>Generator</code>; P07-02 "Implement the BitGenerator architecture" is the phase's only L item; P07-06 is 16 characters</td>
+        <td><span class="sev">Medium</span></td>
+        <td>Resolve the <code>BitGenerator</code> interface before writing any distribution item. Every other item in the phase inherits it, and 3/8 named random symbols already exist at the old interface.</td>
+      </tr>
+      <tr>
+        <td><strong>Phase 13's steering artifact is scheduled as its last deliverable</strong></td>
+        <td>P13-01 (compatibility matrix) is L and sits behind 122 upstream items (92.4%)</td>
+        <td><span class="sev">Medium</span></td>
+        <td>Promote the matrix to a living document maintained from day one. It is the only item in the roadmap that tells you which of the other 131 matter.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ==================== 6. RECOMMENDED SEQUENCING ==================== -->
+  <h2>Recommended Sequencing</h2>
+
+  <p>The roadmap's phase order is broadly defensible as a dependency order. What it gets wrong is <strong>weighting and instrumentation</strong>. Six changes, in priority order:</p>
+
+  <ol>
+    <li><strong>Instrument first, then close P1 + P2.</strong> Add per-item status granularity and a blocked-reason field, then finish the 17 items in Phases 1 and 2 before opening any other phase. They gate 105 items (79.5%) and 12.9% of the backlog. Everything downstream is written against their interfaces.</li>
+    <li><strong>Re-scope Phase 8 as hardening, not greenfield.</strong> 16 of 20 named linalg symbols already exist. Rewrite those 14 items as fidelity work &mdash; operand counts, batched shapes, singular-matrix behaviour &mdash; and redirect the recovered effort to dtype (0/10) and io (0/6), which have nothing underneath them.</li>
+    <li><strong>Move the compatibility matrix (P13-01) to the front as a living artifact.</strong> Not a release-gate deliverable: a table maintained from week one that records, per symbol, whether it is absent, present, numpy-equivalent, or differential-tested. This converts the 35.8% name-coverage finding into a work queue and stops "already implemented" from being read as "done".</li>
+    <li><strong>Split Phase 12's four L items out of the phase.</strong> SIMD, multithreading, optimized matmul and the NumPy benchmark are 40% of the phase and 28.6% of all L items in the roadmap. Tracked inside a ten-item phase, they are averaged into invisibility. They also cannot be validated before a differential harness exists.</li>
+    <li><strong>Pull P13-06 (differential tests) ahead of Phase 12.</strong> The benchmark item P12-10 has no target numbers in the roadmap and no measuring instrument until P13-06 lands. Performance work without a reference implementation is unverifiable.</li>
+    <li><strong>Treat Phase 11 as a module-creation project, and Phase 7 as a single interface decision.</strong> Phase 11 needs a format specification before it needs ten functions. Phase 7 needs the <code>BitGenerator</code> contract settled before any of its nine distribution items are written.</li>
+  </ol>
+
+  <p>The expected effect is directional, not quantified: the two phases that gate most of the backlog close before downstream interfaces are built on them; effort estimates stop being diluted by flat item counts; and the roadmap gains a measurement instrument it currently lacks. This dataset contains no effort, duration or velocity data, so no schedule or percentage improvement can be derived from it.</p>
+
+  <!-- ==================== 7. LIMITATIONS ==================== -->
+  <h2>What This Dataset Cannot Tell Us</h2>
+
+  <ul>
+    <li><strong>No dates.</strong> No milestones, target releases, start or completion timestamps. No schedule, velocity, burn-down or forecast is derivable &mdash; not approximately, not at all.</li>
+    <li><strong>No owners.</strong> No assignees, no team boundaries, no capacity. Workload distribution and parallelism are unknown.</li>
+    <li><strong>No effort estimates.</strong> Complexity is a three-level ordinal label (S/M/L) applied per item, not a duration. Items are not equal units of work, and 28 items bundle multiple API names into one line.</li>
+    <li><strong>No real dependency edges.</strong> The source text states no prerequisites. The 32-edge DAG and the critical path are an <em>ordering-based inference</em> from phase sequence &mdash; a reasonable model, not extracted fact.</li>
+    <li><strong>No behavioural verification.</strong> "Already implemented" is name-level only. <code>einsum</code> accepts at most two operands; FFT is radix-2 and enforces power-of-two lengths. A symbol can exist and still be open work at low fidelity. This is the single largest interpretive caveat in the report.</li>
+    <li><strong>No acceptance criteria.</strong> No item states what "done" looks like, so completion will remain unmeasurable even after status granularity is added, unless criteria are written alongside it.</li>
+  </ul>
+
+  <hr class="soft">
+
+  <!-- ==================== 8. APPENDIX ==================== -->
+  <h2>Appendix &mdash; Method Note</h2>
+
+  <p><strong>Source.</strong> The roadmap was transcribed verbatim from the project's roadmap document into <code>analysis/roadmap_source.txt</code>, then parsed one row per checkbox item. No item text was paraphrased, merged or dropped; the <code>item</code> column holds the original string, which is why character length is a valid proxy for item granularity.</p>
+
+  <p><strong>Derivation.</strong> Script: <code>analysis/build_profile.py</code> (pandas). Derived columns are mechanical: <code>char_len</code> from the raw item string; <code>verb</code> from the leading imperative; <code>capability_area</code> from a fixed phase-to-area map; <code>complexity</code> from an item-level S/M/L assignment; <code>has_module</code> from checking <code>src/*.mt</code> for a corresponding module. <code>notes</code> carries evidence drawn from <code>src/*.mt</code> for 42 of 132 items; the remaining 90 are empty by design, not by omission.</p>
+
+  <p><strong>Validation.</strong> The 132-row count and every per-phase count are asserted in the script against a manual count of the source document; the parse fails loudly on mismatch. All 11 columns contain zero nulls and zero empty strings except <code>notes</code>.</p>
+
+  <p><strong>API coverage method.</strong> A name counts as present if <code>fn &lt;name&gt;(</code> appears in any non-aggregator <code>src/*.mt</code> module; <code>lib.mt</code> (re-export facade) and <code>cli.mt</code> are excluded to avoid counting re-exports as implementations. Free functions and type methods both count (e.g. <code>Array.transpose</code> in <code>core.mt</code>). One collision was excluded: <code>distributions.mt</code>'s <code>choose(n, k)</code> is a binomial coefficient, not <code>np.choose</code>. Coverage is <strong>name-level, not behavioural</strong> &mdash; see the limitations above.</p>
+
+  <p><strong>What was deliberately omitted.</strong> No effort weights, no schedule estimates, no percentage-improvement claims, and no "X% faster to delivery" figures appear in this report, because the dataset contains no source for them. Where a number is absent from <code>profile_metrics.json</code> or the CSV, it is absent here.</p>
+
+  <footer>
+    Landlord &times; NumPy Compatibility Roadmap &mdash; Profile Report &middot; generated 2026-12-05<br>
+    Sources: <code>analysis/landlord_numpy_roadmap.csv</code> &middot; <code>analysis/profile_metrics.json</code> &middot; <code>analysis/build_profile.py</code><br>
+    Companion dashboard: <code>analysis/roadmap_profile_dashboard.html</code><br>
+    Analysis describes the structure of a specification dataset. It is not a statement of project progress, schedule or delivery risk beyond what the metrics support.
+  </footer>
+
+</div>
+</body>
+</html>

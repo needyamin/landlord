@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landlord NumPy Roadmap — Profile Dashboard</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#1c2733; --muted:#64748b; --line:#e2e8f0;
+    --accent:#2563eb; --accent2:#7c3aed; --warn:#d97706; --bad:#dc2626; --ok:#059669;
+    --s:#93c5fd; --m:#3b82f6; --l:#b91c1c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 48px}
+  header.top{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:22px}
+  h1{font-size:24px;margin:0 0 4px;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:14px}
+  .meta{font-size:12px;color:var(--muted);margin-top:6px}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:18px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .kpi .v{font-size:30px;font-weight:700;letter-spacing:-.02em}
+  .kpi .l{font-size:12px;color:var(--muted);margin-top:2px}
+  .kpi .n{font-size:11px;color:var(--muted);margin-top:4px}
+  .kpi.zero .v{color:var(--bad)}
+  .kpi.gate .v{color:var(--warn)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-top:16px}
+  h2{font-size:16px;margin:0 0 2px}
+  .finding{font-size:13px;color:var(--muted);margin:0 0 12px}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:8px 0 0;flex-wrap:wrap}
+  .legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  svg{display:block;max-width:100%;height:auto}
+  .note{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 16px;font-size:13px;margin-top:16px}
+  .note b{color:#92400e}
+  .foot{color:var(--muted);font-size:12px;margin-top:20px;text-align:center}
+  a{color:var(--accent)}
+  @media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}}
+  @media print{body{background:#fff}section{break-inside:avoid;border-color:#ccc}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Landlord — NumPy Compatibility Roadmap · Profile Dashboard</h1>
+    <div class="sub">The roadmap normalized as a dataset: 132 items · 13 phases · structure, coupling, and overlap with existing <code>src/</code> code — not progress.</div>
+    <div class="meta">Source: analysis/landlord_numpy_roadmap.csv (132 × 11) · metrics: profile_metrics.json · parser verified against manual per-phase count · generated 2026-12-05</div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi zero"><div class="v">0.0%</div><div class="l">Completion</div><div class="n">0 of 132 items — all 13 phases at zero. Status is a zero-variance column.</div></div>
+    <div class="kpi"><div class="v">132</div><div class="l">Items / 13 phases</div><div class="n">8–14 per phase, mean 10.15, sd 1.52</div></div>
+    <div class="kpi"><div class="v">84.9%</div><div class="l">Items with an owning module</div><div class="n">112 of 132 — the 20 without are io + performance only</div></div>
+    <div class="kpi"><div class="v">35.8%</div><div class="l">Named API symbols already in src/</div><div class="n">44 of 123 (name-level, not behaviour-level)</div></div>
+    <div class="kpi gate"><div class="v">79.5%</div><div class="l">Items gated by P1 + P2</div><div class="n">105 downstream items behind 17 foundation items</div></div>
+  </div>
+
+  <section>
+    <h2>Item counts are flat; effort is not</h2>
+    <p class="finding">Phase sizes span only 8–14 items (CV 15%) — item count is a poor proxy for effort. Complexity labels (S/M/L) tell a different story, see next chart.</p>
+    <div id="phaseBars"></div>
+    <div class="legend"><span><i style="background:#3b82f6"></i>items per phase (label = count)</span><span style="color:#94a3b8">dashed line = mean 10.15</span></div>
+  </section>
+
+  <section>
+    <h2>Phase 12 concentrates large items — 3.8× the baseline</h2>
+    <p class="finding">Baseline L share is 10.6% (14/132). Phase 12 holds 4 of 10 L items (40%); 9 of 13 phases contain no L item at all, so an item-count plan hides where the risk lives.</p>
+    <div id="stacked"></div>
+    <div class="legend">
+      <span><i style="background:var(--s)"></i>S — narrow, single function (51 · 38.6%)</span>
+      <span><i style="background:var(--m)"></i>M — a family of functions (67 · 50.8%)</span>
+      <span><i style="background:var(--l)"></i>L — broad / cross-cutting (14 · 10.6%)</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Phase 8 is hardening, not greenfield</h2>
+    <p class="finding">Share of the NumPy API names each area references that already exist as <code>fn</code> definitions in <code>src/</code>. Linalg already has 16 of the 20 names it mentions; dtype and io have none.</p>
+    <div id="apiCov"></div>
+    <div class="legend"><span><i style="background:#059669"></i>already present (44 total)</span><span><i style="background:#e2e8f0"></i>still to build (79 total)</span><span>labels: present / mentioned</span></div>
+  </section>
+
+  <section>
+    <h2>Only io and performance lack an owning module</h2>
+    <p class="finding">112 of 132 items map to an existing <code>src/*.mt</code> module. The 20 without are exactly the two late-phase areas: no <code>.npy</code>/<code>.npz</code> token exists anywhere in <code>src/</code>, and <code>format.mt</code> is a display formatter — a naming false-friend, not array serialization.</p>
+    <div id="modCov"></div>
+    <div class="legend"><span><i style="background:#059669"></i>has owning module — 112 (84.9%)</span><span><i style="background:#dc2626"></i>no module — 20 (15.2%)</span></div>
+  </section>
+
+  <section>
+    <h2>The two smallest phases gate 79.5% of the work</h2>
+    <p class="finding">Ordering-derived dependency DAG (32 edges). Phase 1 (8 items) and Phase 2 (9 items) each block 105 downstream items. Critical path is only 5 phases long: 1 → 4 → 6 → 10 → 13. Phase 13 is a release gate: 122 items (92.4%) must close before it can.</p>
+    <div id="dag"></div>
+  </section>
+
+  <section>
+    <h2>Verb ≠ scope: the roadmap reads greener than it is</h2>
+    <p class="finding">75.8% of items use additive verbs (Implement 50.0% + Add 25.8%), yet “Implement tensordot” and “Implement einsum” already exist in <code>linalg.mt</code>. Additive wording overstates the amount of new construction.</p>
+    <div id="verbs"></div>
+    <div class="legend"><span><i style="background:#3b82f6"></i>additive (Implement, Add) — 100 items</span><span><i style="background:#d97706"></i>modify / harden (Improve, Support, Optimize, Match, Standardize, Validate, Maintain) — 28</span><span><i style="background:#94a3b8"></i>other (Expand, Establish, Benchmark, Publish) — 4</span></div>
+  </section>
+
+  <div class="note"><b>Caveat — “already implemented” is name-level, not behaviour-level.</b> A present symbol can still be an open item at low fidelity: <code>einsum</code> accepts at most 2 operands, FFT is radix-2 with power-of-two lengths enforced, and <code>rand.mt</code> is function-based with no Generator/BitGenerator architecture. Nothing on this dashboard should be read as working NumPy parity.</div>
+
+  <div class="foot">Companion report: <a href="roadmap_profile_report.html">roadmap_profile_report.html</a> · Data &amp; method: analysis/build_profile.py (pandas, reproducible) · All 132 items status = open; no progress bar on this page implies otherwise.</div>
+</div>
+
+<script>
+"use strict";
+var NS="http://www.w3.org/2000/svg";
+function svgEl(w,h){var s=document.createElementNS(NS,"svg");s.setAttribute("viewBox","0 0 "+w+" "+h);s.setAttribute("width","100%");return s;}
+function txt(s,x,y,cls,anchor){var t=document.createElementNS(NS,"text");t.setAttribute("x",x);t.setAttribute("y",y);t.setAttribute("class",cls||"");if(anchor)t.setAttribute("text-anchor",anchor);t.textContent=s;return t;}
+function rect(x,y,w,h,fill,rx){var r=document.createElementNS(NS,"rect");r.setAttribute("x",x);r.setAttribute("y",y);r.setAttribute("width",Math.max(0,w));r.setAttribute("height",Math.max(0,h));r.setAttribute("fill",fill);if(rx)r.setAttribute("rx",rx);return r;}
+function line(x1,y1,x2,y2,stroke,dash){var l=document.createElementNS(NS,"line");l.setAttribute("x1",x1);l.setAttribute("y1",y1);l.setAttribute("x2",x2);l.setAttribute("y2",y2);l.setAttribute("stroke",stroke);if(dash)l.setAttribute("stroke-dasharray",dash);return l;}
+var CSS="text{font-family:'Segoe UI',system-ui,sans-serif}.ax{font-size:11px;fill:#64748b}.val{font-size:11px;fill:#1c2733;font-weight:600}.pct{font-size:11px;fill:#64748b}.ttl{font-size:12px;fill:#1c2733;font-weight:600}.arrow{font-size:18px;fill:#1c2733;font-weight:700}";
+
+/* 1 — items per phase */
+(function(){
+  var data=[[1,8],[2,9],[3,9],[4,11],[5,12],[6,10],[7,10],[8,14],[9,10],[10,9],[11,10],[12,10],[13,10]];
+  var W=1000,H=230,L=44,B=190,T=20,bw=52,gap=(W-L-20)/13,max=15;
+  var s=svgEl(W,H);s.setAttribute("style","overflow:visible");
+  for(var gy=0;gy<=max;gy+=3){var y=B-(gy/max)*(B-T);s.appendChild(line(L,y,W-10,y,"#eef2f7"));s.appendChild(txt(String(gy),L-8,y+4,"ax","end"));}
+  data.forEach(function(d,i){
+    var x=L+i*gap+(gap-bw)/2,h=(d[1]/max)*(B-T),y=B-h;
+    s.appendChild(rect(x,y,bw,h,"#3b82f6",4));
+    s.appendChild(txt(String(d[1]),x+bw/2,y-6,"val","middle"));
+    s.appendChild(txt("P"+d[0],x+bw/2,B+16,"ax","middle"));
+  });
+  var ym=B-(10.15/max)*(B-T);
+  s.appendChild(line(L,ym,W-10,ym,"#94a3b8","5 4"));
+  s.appendChild(txt("mean 10.15",W-14,ym-6,"ax","end"));
+  var st=document.createElementNS(NS,"style");st.textContent=CSS;s.appendChild(st);
+  document.getElementById("phaseBars").appendChild(s);
+})();
+
+/* 2 — complexity stacked per phase */
+(function(){
+  var data=[
+    [1,1,7,0],[2,7,2,0],[3,3,6,0],[4,3,6,2],[5,5,5,2],[6,2,8,0],[7,4,5,1],
+    [8,6,5,3],[9,3,7,0],[10,6,3,0],[11,6,4,0],[12,4,2,4],[13,1,7,2]];
+  var cols={S:"#93c5fd",M:"#3b82f6",L:"#b91c1c"};
+  var W=1000,H=240,L=44,B=196,T=20,bw=52,gap=(W-L-20)/13,max=14;
+  var s=svgEl(W,H);s.setAttribute("style","overflow:visible");
+  for(var gy=0;gy<=max;gy+=2){var y=B-(gy/max)*(B-T);s.appendChild(line(L,y,W-10,y,"#eef2f7"));s.appendChild(txt(String(gy),L-8,y+4,"ax","end"));}
+  data.forEach(function(d,i){
+    var x=L+i*gap+(gap-bw)/2,tot=d[1]+d[2]+d[3],y=B;
+    [["S",d[1]],["M",d[2]],["L",d[3]]].forEach(function(seg){
+      if(!seg[1])return;var h=(seg[1]/max)*(B-T);y-=h;
+      s.appendChild(rect(x,y,bw,h,cols[seg[0]],2));
+      if(seg[1]>=2)s.appendChild(txt(String(seg[1]),x+bw/2,y+h/2+4,seg[0]==="S"?"val":"val","middle"));
+    });
+    s.appendChild(txt("P"+d[0],x+bw/2,B+16,d[0]===12?"ttl":"ax","middle"));
+    s.appendChild(txt(tot,x+bw/2,B+30,"pct","middle"));
+  });
+  s.appendChild(txt("phase 12: 4/10 L — 3.8× the 10.6% baseline",L+14*gap/2-10,T+2,"ttl","middle"));
+  s.appendChild(txt("total items",L-8,B+30,"ax","end"));
+  var st=document.createElementNS(NS,"style");st.textContent=CSS;s.appendChild(st);
+  document.getElementById("stacked").appendChild(s);
+})();
+
+/* 3 — API coverage by area */
+(function(){
+  var rows=[
+    ["linalg",16,20],["statistics",8,15],["random",3,8],["manipulation",3,9],
+    ["fft",5,17],["ufunc",3,11],["creation",4,15],["reduction",2,4],
+    ["indexing",1,8],["dtype",0,10],["io",0,6],["polynomial",0,1]];
+  rows.sort(function(a,b){return b[1]/b[2]-a[1]/a[2];});
+  var W=1000,rh=24,T=8,L=120,maxW=W-L-150;
+  var H=T+rows.length*rh+16;
+  var s=svgEl(W,H);s.setAttribute("style","overflow:visible");
+  rows.forEach(function(r,i){
+    var y=T+i*rh,pct=r[1]/r[2];
+    s.appendChild(txt(r[0],L-10,y+rh/2+4,"ax","end"));
+    s.appendChild(rect(L,y+5,maxW,rh-10,"#eef2f7",3));
+    s.appendChild(rect(L,y+5,Math.max(pct*maxW,r[1]?4:0),rh-10,pct>=0.5?"#059669":pct>0?"#60a5fa":"#fca5a5",3));
+    s.appendChild(txt(r[1]+" / "+r[2],L+maxW+10,y+rh/2+4,"val"));
+    s.appendChild(txt(Math.round(pct*100)+"%",L+maxW+62,y+rh/2+4,"pct"));
+  });
+  s.appendChild(txt("44 of 123 named symbols present overall (35.8%)",L,T-0,"ttl"));
+  var st=document.createElementNS(NS,"style");st.textContent=CSS;s.appendChild(st);
+  document.getElementById("apiCov").appendChild(s);
+})();
+
+/* 4 — module coverage */
+(function(){
+  var W=1000,H=120,sx=200,sw=600,y=34,bh=44;
+  var s=svgEl(W,H);
+  s.appendChild(rect(sx,y,sw*112/132,bh,"#059669",6));
+  s.appendChild(rect(sx+sw*112/132+4,y,sw*20/132-4,bh,"#dc2626",6));
+  s.appendChild(txt("112 · has owning module",sx+sw*112/132/2,y+bh/2+5,"val","middle"));
+  s.appendChild(txt("20",sx+sw*112/132+4+(sw*20/132-4)/2,y+bh/2+5,"val","middle"));
+  s.appendChild(txt("TRUE = item maps to an existing src/*.mt area (84.9%)",sx,y-10,"ax"));
+  s.appendChild(txt("FALSE = io (10) + performance (10) — greenfield (15.2%)",sx+sw,y-10,"ax","end"));
+  s.appendChild(txt("no .npy / .npz anywhere in src/ · format.mt is display formatting, not serialization",sx,H-6,"ttl"));
+  var st=document.createElementNS(NS,"style");st.textContent=CSS;s.appendChild(st);
+  document.getElementById("modCov").appendChild(s);
+})();
+
+/* 5 — gating DAG */
+(function(){
+  var W=1000,H=300;
+  var s=svgEl(W,H);
+  function node(x,y,label,sub,fill,strokec,wide){
+    var w=wide||118,h=52;
+    var g=rect(x-w/2,y-h/2,w,h,fill,8);g.setAttribute("stroke",strokec);g.setAttribute("stroke-width","1.5");s.appendChild(g);
+    s.appendChild(txt(label,x,y-2,"val","middle"));
+    s.appendChild(txt(sub,x,y+14,"ax","middle"));
+    return {x:x,y:y,w:w,h:h};
+  }
+  function edge(a,b,dashed){var l=line(a.x+a.w/2,a.y,b.x-b.w/2,b.y,dashed?"#94a3b8":"#2563eb",dashed?"4 3":null);l.setAttribute("stroke-width","1.8");s.appendChild(l);}
+  // top row: foundations
+  var p1=node(140,60,"Phase 1 · 8 items","gates 105 downstream (79.5%)","#fffbeb","#d97706",190);
+  var p2=node(420,60,"Phase 2 · 9 items","gates 105 downstream (79.5%)","#fffbeb","#d97706",190);
+  var mid=node(280,60,"","",  "transparent","transparent");
+  // mid row
+  var p4=node(140,160,"Phase 4","indexing · 11 items","#eff6ff","#2563eb",130);
+  var p5=node(300,160,"Phase 5","ufuncs · 12 items","#eff6ff","#2563eb",130);
+  var p8=node(460,160,"Phase 8","linalg · 14 items","#eff6ff","#2563eb",130);
+  var p9=node(620,160,"Phase 9","fft · 10 items","#eff6ff","#2563eb",130);
+  var p6=node(780,160,"Phase 6","stats · 10 items","#eff6ff","#2563eb",130);
+  var p10=node(920,160,"Phase 10","poly · 9 items","#eff6ff","#2563eb",120);
+  // bottom
+  var p13=node(530,260,"Phase 13 — release gate","122 of 132 items (92.4%) must close first","#fef2f2","#dc2626",230);
+  edge(p1,p4);edge(p1,p5);edge(p1,p8);edge(p1,p9,true);edge(p2,p5);edge(p2,p8);edge(p2,p9,true);
+  edge(p4,p6);edge(p5,p6);edge(p5,p9,true);edge(p6,p10);
+  edge(p10,p13,true);edge(p6,p13,true);edge(p8,p13,true);edge(p9,p13,true);
+  // critical path highlight
+  s.appendChild(txt("Critical path (5 phases):  P1 → P4 → P6 → P10 → P13        ·        32 dependency edges total",30,H-8,"ttl"));
+  var st=document.createElementNS(NS,"style");st.textContent=CSS;s.appendChild(st);
+  document.getElementById("dag").appendChild(s);
+})();
+
+/* 6 — verbs */
+(function(){
+  var rows=[
+    ["Implement",66,"#3b82f6"],["Add",34,"#3b82f6"],
+    ["Improve",11,"#d97706"],["Support",9,"#d97706"],["Optimize",3,"#d97706"],["Match",2,"#d97706"],
+    ["Standardize",1,"#d97706"],["Validate",1,"#d97706"],["Maintain",1,"#d97706"],
+    ["Expand",1,"#94a3b8"],["Establish",1,"#94a3b8"],["Benchmark",1,"#94a3b8"],["Publish",1,"#94a3b8"]];
+  var W=1000,rh=22,T=6,L=110,maxW=W-L-90;
+  var H=T+rows.length*rh+12;
+  var s=svgEl(W,H);s.setAttribute("style","overflow:visible");
+  var mx=66;
+  rows.forEach(function(r,i){
+    var y=T+i*rh;
+    s.appendChild(txt(r[0],L-10,y+rh/2+4,"ax","end"));
+    s.appendChild(rect(L,y+4,r[1]/mx*maxW,rh-8,r[2],3));
+    s.appendChild(txt(r[1]+" ("+(r[1]/132*100).toFixed(1)+"%)",L+r[1]/mx*maxW+8,y+rh/2+4,"val"));
+  });
+  s.appendChild(txt("additive 100 · 75.8%",L+66/mx*maxW/2,H-2,"ttl","middle"));
+  var st=document.createElementNS(NS,"style");st.textContent=CSS;s.appendChild(st);
+  document.getElementById("verbs").appendChild(s);
+})();
+</script>
+</body>
+</html>

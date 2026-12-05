@@ -1,0 +1,1386 @@
+{
+  "dataset": {
+    "name": "Landlord - NumPy Compatibility Roadmap",
+    "source_file": "analysis/roadmap_source.txt",
+    "csv_file": "analysis/landlord_numpy_roadmap.csv",
+    "generated_utc": "2026-12-05T14:46:19+00:00",
+    "rows": 132,
+    "columns": 11,
+    "column_names": [
+      "item_id",
+      "phase",
+      "phase_name",
+      "item",
+      "status",
+      "char_len",
+      "verb",
+      "capability_area",
+      "complexity",
+      "has_module",
+      "notes"
+    ],
+    "phases": 13,
+    "parser_check": "row count and per-phase counts asserted against manual count"
+  },
+  "null_counts": {
+    "item_id": 0,
+    "phase": 0,
+    "phase_name": 0,
+    "item": 0,
+    "status": 0,
+    "char_len": 0,
+    "verb": 0,
+    "capability_area": 0,
+    "complexity": 0,
+    "has_module": 0,
+    "notes": 0
+  },
+  "empty_string_counts": {
+    "item_id": 0,
+    "phase": 0,
+    "phase_name": 0,
+    "item": 0,
+    "status": 0,
+    "char_len": 0,
+    "verb": 0,
+    "capability_area": 0,
+    "complexity": 0,
+    "has_module": 0,
+    "notes": 90
+  },
+  "phase_counts": [
+    {
+      "phase": 1,
+      "phase_name": "Advanced Data Types",
+      "items": 8,
+      "share_pct": 6.06,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 49.0,
+      "area_mix": {
+        "dtype": 8
+      },
+      "complexity_mix": {
+        "M": 7,
+        "S": 1
+      }
+    },
+    {
+      "phase": 2,
+      "phase_name": "Advanced Array Memory Management",
+      "items": 9,
+      "share_pct": 6.82,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 35.6,
+      "area_mix": {
+        "memory": 9
+      },
+      "complexity_mix": {
+        "S": 7,
+        "M": 2
+      }
+    },
+    {
+      "phase": 3,
+      "phase_name": "Complete Array Creation API",
+      "items": 9,
+      "share_pct": 6.82,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 35.8,
+      "area_mix": {
+        "creation": 9
+      },
+      "complexity_mix": {
+        "M": 6,
+        "S": 3
+      }
+    },
+    {
+      "phase": 4,
+      "phase_name": "Advanced Indexing and Manipulation",
+      "items": 11,
+      "share_pct": 8.33,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 37.5,
+      "area_mix": {
+        "indexing": 6,
+        "manipulation": 5
+      },
+      "complexity_mix": {
+        "M": 6,
+        "S": 3,
+        "L": 2
+      }
+    },
+    {
+      "phase": 5,
+      "phase_name": "Universal Functions (Ufuncs)",
+      "items": 12,
+      "share_pct": 9.09,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 41.9,
+      "area_mix": {
+        "ufunc": 12
+      },
+      "complexity_mix": {
+        "S": 5,
+        "M": 5,
+        "L": 2
+      }
+    },
+    {
+      "phase": 6,
+      "phase_name": "Advanced Reduction and Statistics Primitives",
+      "items": 10,
+      "share_pct": 7.58,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 34.2,
+      "area_mix": {
+        "statistics": 8,
+        "reduction": 2
+      },
+      "complexity_mix": {
+        "M": 8,
+        "S": 2
+      }
+    },
+    {
+      "phase": 7,
+      "phase_name": "Random Number Generation",
+      "items": 10,
+      "share_pct": 7.58,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 42.9,
+      "area_mix": {
+        "random": 10
+      },
+      "complexity_mix": {
+        "M": 5,
+        "S": 4,
+        "L": 1
+      }
+    },
+    {
+      "phase": 8,
+      "phase_name": "Complete Linear Algebra",
+      "items": 14,
+      "share_pct": 10.61,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 31.1,
+      "area_mix": {
+        "linalg": 14
+      },
+      "complexity_mix": {
+        "S": 6,
+        "M": 5,
+        "L": 3
+      }
+    },
+    {
+      "phase": 9,
+      "phase_name": "Complete FFT Module",
+      "items": 10,
+      "share_pct": 7.58,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 33.9,
+      "area_mix": {
+        "fft": 10
+      },
+      "complexity_mix": {
+        "M": 7,
+        "S": 3
+      }
+    },
+    {
+      "phase": 10,
+      "phase_name": "Polynomial and Numerical Utilities",
+      "items": 9,
+      "share_pct": 6.82,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 37.6,
+      "area_mix": {
+        "polynomial": 5,
+        "numeric_utility": 4
+      },
+      "complexity_mix": {
+        "S": 6,
+        "M": 3
+      }
+    },
+    {
+      "phase": 11,
+      "phase_name": "Array Input, Output and Interoperability",
+      "items": 10,
+      "share_pct": 7.58,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 33.2,
+      "area_mix": {
+        "io": 10
+      },
+      "complexity_mix": {
+        "S": 6,
+        "M": 4
+      }
+    },
+    {
+      "phase": 12,
+      "phase_name": "Performance and Optimization",
+      "items": 10,
+      "share_pct": 7.58,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 39.7,
+      "area_mix": {
+        "performance": 10
+      },
+      "complexity_mix": {
+        "L": 4,
+        "S": 4,
+        "M": 2
+      }
+    },
+    {
+      "phase": 13,
+      "phase_name": "NumPy API Compatibility and Validation",
+      "items": 10,
+      "share_pct": 7.58,
+      "completed": 0,
+      "completion_pct": 0.0,
+      "mean_char_len": 49.4,
+      "area_mix": {
+        "compatibility": 10
+      },
+      "complexity_mix": {
+        "M": 7,
+        "L": 2,
+        "S": 1
+      }
+    }
+  ],
+  "phase_concentration": {
+    "largest_phase": 8,
+    "largest_phase_items": 14,
+    "smallest_phase": 1,
+    "smallest_phase_items": 8,
+    "top3_share_pct": 28.03,
+    "top3_phases": [
+      8,
+      5,
+      4
+    ],
+    "phase_items_mean": 10.15,
+    "phase_items_stdev": 1.52
+  },
+  "completion": {
+    "overall_pct": 0.0,
+    "completed_items": 0,
+    "open_items": 132,
+    "status_values": [
+      "open"
+    ],
+    "per_phase_pct": {
+      "1": 0.0,
+      "2": 0.0,
+      "3": 0.0,
+      "4": 0.0,
+      "5": 0.0,
+      "6": 0.0,
+      "7": 0.0,
+      "8": 0.0,
+      "9": 0.0,
+      "10": 0.0,
+      "11": 0.0,
+      "12": 0.0,
+      "13": 0.0
+    },
+    "zero_variance": true
+  },
+  "capability_area_counts": {
+    "linalg": {
+      "count": 14,
+      "pct": 10.61
+    },
+    "ufunc": {
+      "count": 12,
+      "pct": 9.09
+    },
+    "random": {
+      "count": 10,
+      "pct": 7.58
+    },
+    "fft": {
+      "count": 10,
+      "pct": 7.58
+    },
+    "io": {
+      "count": 10,
+      "pct": 7.58
+    },
+    "performance": {
+      "count": 10,
+      "pct": 7.58
+    },
+    "compatibility": {
+      "count": 10,
+      "pct": 7.58
+    },
+    "memory": {
+      "count": 9,
+      "pct": 6.82
+    },
+    "creation": {
+      "count": 9,
+      "pct": 6.82
+    },
+    "dtype": {
+      "count": 8,
+      "pct": 6.06
+    },
+    "statistics": {
+      "count": 8,
+      "pct": 6.06
+    },
+    "indexing": {
+      "count": 6,
+      "pct": 4.55
+    },
+    "manipulation": {
+      "count": 5,
+      "pct": 3.79
+    },
+    "polynomial": {
+      "count": 5,
+      "pct": 3.79
+    },
+    "numeric_utility": {
+      "count": 4,
+      "pct": 3.03
+    },
+    "reduction": {
+      "count": 2,
+      "pct": 1.52
+    }
+  },
+  "verb_counts": {
+    "Implement": {
+      "count": 66,
+      "pct": 50.0
+    },
+    "Add": {
+      "count": 34,
+      "pct": 25.76
+    },
+    "Improve": {
+      "count": 11,
+      "pct": 8.33
+    },
+    "Support": {
+      "count": 9,
+      "pct": 6.82
+    },
+    "Optimize": {
+      "count": 3,
+      "pct": 2.27
+    },
+    "Match": {
+      "count": 2,
+      "pct": 1.52
+    },
+    "Expand": {
+      "count": 1,
+      "pct": 0.76
+    },
+    "Benchmark": {
+      "count": 1,
+      "pct": 0.76
+    },
+    "Establish": {
+      "count": 1,
+      "pct": 0.76
+    },
+    "Standardize": {
+      "count": 1,
+      "pct": 0.76
+    },
+    "Validate": {
+      "count": 1,
+      "pct": 0.76
+    },
+    "Maintain": {
+      "count": 1,
+      "pct": 0.76
+    },
+    "Publish": {
+      "count": 1,
+      "pct": 0.76
+    }
+  },
+  "complexity_counts": {
+    "S": {
+      "count": 51,
+      "pct": 38.64
+    },
+    "M": {
+      "count": 67,
+      "pct": 50.76
+    },
+    "L": {
+      "count": 14,
+      "pct": 10.61
+    }
+  },
+  "char_len_stats": {
+    "min": 16,
+    "p25": 30.0,
+    "median": 37.0,
+    "p75": 45.0,
+    "max": 75,
+    "mean": 38.3,
+    "std": 11.22,
+    "total_chars": 5056,
+    "iqr": 15.0,
+    "cv_pct": 29.3
+  },
+  "extremes": {
+    "longest": [
+      {
+        "item_id": "P07-09",
+        "phase": 7,
+        "char_len": 75,
+        "item": "Add beta, gamma, binomial, exponential, geometric, and other distributions."
+      },
+      {
+        "item_id": "P07-10",
+        "phase": 7,
+        "char_len": 67,
+        "item": "Implement random sampling with replacement and without replacement."
+      },
+      {
+        "item_id": "P13-09",
+        "phase": 13,
+        "char_len": 67,
+        "item": "Maintain compatibility across Spid3r tree, VM, and native backends."
+      }
+    ],
+    "shortest": [
+      {
+        "item_id": "P07-06",
+        "phase": 7,
+        "char_len": 16,
+        "item": "Add default_rng."
+      },
+      {
+        "item_id": "P03-07",
+        "phase": 3,
+        "char_len": 17,
+        "item": "Implement vander."
+      },
+      {
+        "item_id": "P08-03",
+        "phase": 8,
+        "char_len": 17,
+        "item": "Implement einsum."
+      }
+    ]
+  },
+  "has_module": {
+    "TRUE": 112,
+    "FALSE": 20,
+    "pct_true": 84.85,
+    "pct_false": 15.15,
+    "areas_without_module": [
+      "io",
+      "performance"
+    ],
+    "items_without_module": 20,
+    "by_area": {
+      "linalg": {
+        "items": 14,
+        "has_module": "TRUE",
+        "evidence": "linalg.mt (36 fns; tensordot+einsum already present)"
+      },
+      "ufunc": {
+        "items": 12,
+        "has_module": "TRUE",
+        "evidence": "ops.mt (95 fns) + mathf.mt (20 fns)"
+      },
+      "random": {
+        "items": 10,
+        "has_module": "TRUE",
+        "evidence": "rand.mt (30 fns) + distributions.mt; function-based, no Generator"
+      },
+      "fft": {
+        "items": 10,
+        "has_module": "TRUE",
+        "evidence": "numerics.mt radix-2 FFT; power-of-two lengths enforced"
+      },
+      "io": {
+        "items": 10,
+        "has_module": "FALSE",
+        "evidence": "no .npy/.npz code in src/; format.mt is display formatting"
+      },
+      "performance": {
+        "items": 10,
+        "has_module": "FALSE",
+        "evidence": "no SIMD/threading/perf module in src/"
+      },
+      "compatibility": {
+        "items": 10,
+        "has_module": "TRUE",
+        "evidence": "tests.mt (52 fns, 2368 lines; no NumPy differential harness)"
+      },
+      "memory": {
+        "items": 9,
+        "has_module": "TRUE",
+        "evidence": "core.mt stride/contiguity fields; no view/mmap/read-only API"
+      },
+      "creation": {
+        "items": 9,
+        "has_module": "TRUE",
+        "evidence": "core.mt array constructors"
+      },
+      "dtype": {
+        "items": 8,
+        "has_module": "TRUE",
+        "evidence": "core.mt dtype/stride machinery; no complex or uint* present"
+      },
+      "statistics": {
+        "items": 8,
+        "has_module": "TRUE",
+        "evidence": "stats.mt (78 fns)"
+      },
+      "indexing": {
+        "items": 6,
+        "has_module": "TRUE",
+        "evidence": "indexing.mt (28 fns)"
+      },
+      "manipulation": {
+        "items": 5,
+        "has_module": "TRUE",
+        "evidence": "manip.mt (48 fns; meshgrid present)"
+      },
+      "polynomial": {
+        "items": 5,
+        "has_module": "TRUE",
+        "evidence": "numerics.mt polyval/polyfit/polyder/polyint"
+      },
+      "numeric_utility": {
+        "items": 4,
+        "has_module": "TRUE",
+        "evidence": "numerics.mt allclose family + interp"
+      },
+      "reduction": {
+        "items": 2,
+        "has_module": "TRUE",
+        "evidence": "reduce.mt (36 fns)"
+      }
+    }
+  },
+  "phase_area_matrix": {
+    "1": {
+      "dtype": 8
+    },
+    "2": {
+      "memory": 9
+    },
+    "3": {
+      "creation": 9
+    },
+    "4": {
+      "indexing": 6,
+      "manipulation": 5
+    },
+    "5": {
+      "ufunc": 12
+    },
+    "6": {
+      "reduction": 2,
+      "statistics": 8
+    },
+    "7": {
+      "random": 10
+    },
+    "8": {
+      "linalg": 14
+    },
+    "9": {
+      "fft": 10
+    },
+    "10": {
+      "numeric_utility": 4,
+      "polynomial": 5
+    },
+    "11": {
+      "io": 10
+    },
+    "12": {
+      "performance": 10
+    },
+    "13": {
+      "compatibility": 10
+    }
+  },
+  "api_coverage": {
+    "note": "Named NumPy API symbols referenced by the roadmap that already exist as `fn <name>(` in any non-aggregator src/*.mt module (lib.mt/cli.mt excluded: re-export sheet + CLI surface).",
+    "scope": "repo-wide, aggregators excluded",
+    "api_names_mentioned": 123,
+    "api_names_present": 44,
+    "pct_present": 35.77,
+    "present_names": [
+      "bincount",
+      "broadcast_shapes",
+      "choice",
+      "cond",
+      "corrcoef",
+      "cov",
+      "diag",
+      "digitize",
+      "dot",
+      "einsum",
+      "fft2",
+      "fftshift",
+      "histogram2d",
+      "ifft",
+      "ifftshift",
+      "inv",
+      "kron",
+      "logspace",
+      "lstsq",
+      "matmul",
+      "matrix_power",
+      "matrix_rank",
+      "maximum",
+      "meshgrid",
+      "minimum",
+      "nanargmax",
+      "nanargmin",
+      "nanpercentile",
+      "norm",
+      "outer",
+      "percentile",
+      "permutation",
+      "pinv",
+      "qr",
+      "quantile",
+      "reshape",
+      "rfft",
+      "select",
+      "shuffle",
+      "solve",
+      "svd",
+      "tensordot",
+      "transpose",
+      "vander"
+    ],
+    "missing_names": [
+      "accumulate",
+      "average",
+      "block",
+      "broadcast_arrays",
+      "choose",
+      "column_stack",
+      "complex128",
+      "complex64",
+      "default_rng",
+      "diagflat",
+      "divmod",
+      "dsplit",
+      "ediff1d",
+      "einsum_path",
+      "empty",
+      "extract",
+      "fftfreq",
+      "fftn",
+      "fmax",
+      "fmin",
+      "frexp",
+      "frombuffer",
+      "fromfile",
+      "fromfunction",
+      "fromiter",
+      "geomspace",
+      "hfft",
+      "histogram",
+      "histogramdd",
+      "hsplit",
+      "identity",
+      "ifft2",
+      "ifftn",
+      "ihfft",
+      "indices",
+      "inner",
+      "int16",
+      "int32",
+      "int64",
+      "int8",
+      "integers",
+      "irfft",
+      "irfft2",
+      "irfftn",
+      "ix_",
+      "ldexp",
+      "loadtxt",
+      "modf",
+      "mt19937",
+      "multi_dot",
+      "nancumprod",
+      "nancumsum",
+      "nanquantile",
+      "pcg64",
+      "philox",
+      "place",
+      "put_along_axis",
+      "putmask",
+      "reduceat",
+      "rfft2",
+      "rfftfreq",
+      "rfftn",
+      "roots",
+      "savetxt",
+      "savez",
+      "savez_compressed",
+      "searchsorted",
+      "take_along_axis",
+      "tofile",
+      "trapezoid",
+      "tri",
+      "tril_indices",
+      "triu_indices",
+      "uint16",
+      "uint32",
+      "uint64",
+      "uint8",
+      "vdot",
+      "vsplit"
+    ],
+    "owners": {
+      "bincount": "stats.mt",
+      "broadcast_shapes": "ops.mt",
+      "choice": "rand.mt",
+      "cond": "linalg.mt",
+      "corrcoef": "stats.mt",
+      "cov": "stats.mt",
+      "diag": "linalg.mt",
+      "digitize": "stats.mt",
+      "dot": "linalg.mt",
+      "einsum": "linalg.mt",
+      "fft2": "numerics.mt",
+      "fftshift": "numerics.mt",
+      "histogram2d": "stats.mt",
+      "ifft": "numerics.mt",
+      "ifftshift": "numerics.mt",
+      "inv": "linalg.mt",
+      "kron": "linalg.mt",
+      "logspace": "core.mt",
+      "lstsq": "linalg.mt",
+      "matmul": "linalg.mt",
+      "matrix_power": "linalg.mt",
+      "matrix_rank": "linalg.mt",
+      "maximum": "ops.mt",
+      "meshgrid": "manip.mt",
+      "minimum": "ops.mt",
+      "nanargmax": "stats.mt",
+      "nanargmin": "stats.mt",
+      "nanpercentile": "stats.mt",
+      "norm": "linalg.mt",
+      "outer": "linalg.mt",
+      "percentile": "stats.mt",
+      "permutation": "rand.mt",
+      "pinv": "linalg.mt",
+      "qr": "linalg.mt",
+      "quantile": "stats.mt",
+      "reshape": "core.mt",
+      "rfft": "numerics.mt",
+      "select": "ops.mt",
+      "shuffle": "rand.mt",
+      "solve": "linalg.mt",
+      "svd": "linalg.mt",
+      "tensordot": "linalg.mt",
+      "transpose": "core.mt",
+      "vander": "linalg.mt"
+    },
+    "excluded_collisions": {
+      "choose": "distributions.mt choose(n, k) is a binomial coefficient, not np.choose"
+    },
+    "presence_caveat": "Counts free functions and type methods alike (e.g. Array.transpose in core.mt).",
+    "items_naming_a_present_symbol": 29,
+    "items_pct": 21.97,
+    "by_area": {
+      "linalg": {
+        "mentioned": 20,
+        "present": 16,
+        "present_names": [
+          "cond",
+          "dot",
+          "einsum",
+          "inv",
+          "kron",
+          "lstsq",
+          "matmul",
+          "matrix_power",
+          "matrix_rank",
+          "norm",
+          "outer",
+          "pinv",
+          "qr",
+          "solve",
+          "svd",
+          "tensordot"
+        ]
+      },
+      "ufunc": {
+        "mentioned": 11,
+        "present": 3,
+        "present_names": [
+          "maximum",
+          "minimum",
+          "outer"
+        ]
+      },
+      "random": {
+        "mentioned": 8,
+        "present": 3,
+        "present_names": [
+          "choice",
+          "permutation",
+          "shuffle"
+        ]
+      },
+      "fft": {
+        "mentioned": 17,
+        "present": 5,
+        "present_names": [
+          "fft2",
+          "fftshift",
+          "ifft",
+          "ifftshift",
+          "rfft"
+        ]
+      },
+      "io": {
+        "mentioned": 6,
+        "present": 0,
+        "present_names": []
+      },
+      "creation": {
+        "mentioned": 15,
+        "present": 4,
+        "present_names": [
+          "diag",
+          "logspace",
+          "meshgrid",
+          "vander"
+        ]
+      },
+      "dtype": {
+        "mentioned": 10,
+        "present": 0,
+        "present_names": []
+      },
+      "statistics": {
+        "mentioned": 15,
+        "present": 8,
+        "present_names": [
+          "bincount",
+          "corrcoef",
+          "cov",
+          "digitize",
+          "histogram2d",
+          "nanpercentile",
+          "percentile",
+          "quantile"
+        ]
+      },
+      "indexing": {
+        "mentioned": 8,
+        "present": 1,
+        "present_names": [
+          "select"
+        ]
+      },
+      "manipulation": {
+        "mentioned": 9,
+        "present": 3,
+        "present_names": [
+          "broadcast_shapes",
+          "reshape",
+          "transpose"
+        ]
+      },
+      "polynomial": {
+        "mentioned": 1,
+        "present": 0,
+        "present_names": []
+      },
+      "reduction": {
+        "mentioned": 4,
+        "present": 2,
+        "present_names": [
+          "nanargmax",
+          "nanargmin"
+        ]
+      }
+    },
+    "examples": [
+      {
+        "item_id": "P03-01",
+        "verb": "Implement",
+        "present": [
+          "diag"
+        ]
+      },
+      {
+        "item_id": "P03-05",
+        "verb": "Implement",
+        "present": [
+          "logspace"
+        ]
+      },
+      {
+        "item_id": "P03-06",
+        "verb": "Implement",
+        "present": [
+          "meshgrid"
+        ]
+      },
+      {
+        "item_id": "P03-07",
+        "verb": "Implement",
+        "present": [
+          "vander"
+        ]
+      },
+      {
+        "item_id": "P04-05",
+        "verb": "Implement",
+        "present": [
+          "select"
+        ]
+      },
+      {
+        "item_id": "P04-08",
+        "verb": "Improve",
+        "present": [
+          "broadcast_shapes"
+        ]
+      },
+      {
+        "item_id": "P04-11",
+        "verb": "Add",
+        "present": [
+          "reshape",
+          "transpose"
+        ]
+      },
+      {
+        "item_id": "P05-04",
+        "verb": "Implement",
+        "present": [
+          "outer"
+        ]
+      },
+      {
+        "item_id": "P05-08",
+        "verb": "Implement",
+        "present": [
+          "maximum",
+          "minimum"
+        ]
+      },
+      {
+        "item_id": "P06-01",
+        "verb": "Implement",
+        "present": [
+          "nanargmax",
+          "nanargmin"
+        ]
+      }
+    ]
+  },
+  "dependency_model": {
+    "note": "Ordering-derived prerequisite DAG; encoded, not extracted from prose.",
+    "edges": 32,
+    "phases": [
+      {
+        "phase": 1,
+        "phase_name": "Advanced Data Types",
+        "items": 8,
+        "depends_on": [],
+        "transitive_prereqs": 0,
+        "direct_dependents": [
+          3,
+          4,
+          5,
+          7,
+          8,
+          9,
+          13
+        ],
+        "upstream_items": 0,
+        "downstream_items": 105,
+        "downstream_phases": [
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 2,
+        "phase_name": "Advanced Array Memory Management",
+        "items": 9,
+        "depends_on": [],
+        "transitive_prereqs": 0,
+        "direct_dependents": [
+          3,
+          4,
+          5,
+          8,
+          11,
+          12
+        ],
+        "upstream_items": 0,
+        "downstream_items": 105,
+        "downstream_phases": [
+          3,
+          4,
+          5,
+          6,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 3,
+        "phase_name": "Complete Array Creation API",
+        "items": 9,
+        "depends_on": [
+          1,
+          2
+        ],
+        "transitive_prereqs": 2,
+        "direct_dependents": [
+          13
+        ],
+        "upstream_items": 17,
+        "downstream_items": 10,
+        "downstream_phases": [
+          13
+        ]
+      },
+      {
+        "phase": 4,
+        "phase_name": "Advanced Indexing and Manipulation",
+        "items": 11,
+        "depends_on": [
+          1,
+          2
+        ],
+        "transitive_prereqs": 2,
+        "direct_dependents": [
+          6,
+          12,
+          13
+        ],
+        "upstream_items": 17,
+        "downstream_items": 39,
+        "downstream_phases": [
+          6,
+          10,
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 5,
+        "phase_name": "Universal Functions (Ufuncs)",
+        "items": 12,
+        "depends_on": [
+          1,
+          2
+        ],
+        "transitive_prereqs": 2,
+        "direct_dependents": [
+          6,
+          9,
+          10,
+          12,
+          13
+        ],
+        "upstream_items": 17,
+        "downstream_items": 49,
+        "downstream_phases": [
+          6,
+          9,
+          10,
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 6,
+        "phase_name": "Advanced Reduction and Statistics Primitives",
+        "items": 10,
+        "depends_on": [
+          4,
+          5
+        ],
+        "transitive_prereqs": 4,
+        "direct_dependents": [
+          10,
+          13
+        ],
+        "upstream_items": 40,
+        "downstream_items": 19,
+        "downstream_phases": [
+          10,
+          13
+        ]
+      },
+      {
+        "phase": 7,
+        "phase_name": "Random Number Generation",
+        "items": 10,
+        "depends_on": [
+          1
+        ],
+        "transitive_prereqs": 1,
+        "direct_dependents": [
+          13
+        ],
+        "upstream_items": 8,
+        "downstream_items": 10,
+        "downstream_phases": [
+          13
+        ]
+      },
+      {
+        "phase": 8,
+        "phase_name": "Complete Linear Algebra",
+        "items": 14,
+        "depends_on": [
+          1,
+          2
+        ],
+        "transitive_prereqs": 2,
+        "direct_dependents": [
+          12,
+          13
+        ],
+        "upstream_items": 17,
+        "downstream_items": 20,
+        "downstream_phases": [
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 9,
+        "phase_name": "Complete FFT Module",
+        "items": 10,
+        "depends_on": [
+          1,
+          5
+        ],
+        "transitive_prereqs": 3,
+        "direct_dependents": [
+          12,
+          13
+        ],
+        "upstream_items": 29,
+        "downstream_items": 20,
+        "downstream_phases": [
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 10,
+        "phase_name": "Polynomial and Numerical Utilities",
+        "items": 9,
+        "depends_on": [
+          5,
+          6
+        ],
+        "transitive_prereqs": 5,
+        "direct_dependents": [
+          13
+        ],
+        "upstream_items": 50,
+        "downstream_items": 10,
+        "downstream_phases": [
+          13
+        ]
+      },
+      {
+        "phase": 11,
+        "phase_name": "Array Input, Output and Interoperability",
+        "items": 10,
+        "depends_on": [
+          2
+        ],
+        "transitive_prereqs": 1,
+        "direct_dependents": [
+          13
+        ],
+        "upstream_items": 9,
+        "downstream_items": 10,
+        "downstream_phases": [
+          13
+        ]
+      },
+      {
+        "phase": 12,
+        "phase_name": "Performance and Optimization",
+        "items": 10,
+        "depends_on": [
+          2,
+          4,
+          5,
+          8,
+          9
+        ],
+        "transitive_prereqs": 6,
+        "direct_dependents": [
+          13
+        ],
+        "upstream_items": 64,
+        "downstream_items": 10,
+        "downstream_phases": [
+          13
+        ]
+      },
+      {
+        "phase": 13,
+        "phase_name": "NumPy API Compatibility and Validation",
+        "items": 10,
+        "depends_on": [
+          1,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "transitive_prereqs": 12,
+        "direct_dependents": [],
+        "upstream_items": 122,
+        "downstream_items": 0,
+        "downstream_phases": []
+      }
+    ],
+    "critical_path": [
+      1,
+      4,
+      6,
+      10,
+      13
+    ],
+    "critical_path_length": 5,
+    "most_gating_phases": [
+      {
+        "phase": 1,
+        "phase_name": "Advanced Data Types",
+        "items": 8,
+        "downstream_items": 105,
+        "downstream_pct": 79.55,
+        "downstream_phases": [
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 2,
+        "phase_name": "Advanced Array Memory Management",
+        "items": 9,
+        "downstream_items": 105,
+        "downstream_pct": 79.55,
+        "downstream_phases": [
+          3,
+          4,
+          5,
+          6,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 5,
+        "phase_name": "Universal Functions (Ufuncs)",
+        "items": 12,
+        "downstream_items": 49,
+        "downstream_pct": 37.12,
+        "downstream_phases": [
+          6,
+          9,
+          10,
+          12,
+          13
+        ]
+      },
+      {
+        "phase": 4,
+        "phase_name": "Advanced Indexing and Manipulation",
+        "items": 11,
+        "downstream_items": 39,
+        "downstream_pct": 29.55,
+        "downstream_phases": [
+          6,
+          10,
+          12,
+          13
+        ]
+      }
+    ],
+    "latest_blocking_phase": {
+      "phase": 13,
+      "upstream_items": 122,
+      "note": "Phase 13 cannot close until every other phase closes."
+    }
+  },
+  "data_quality_caveats": [
+    "status has exactly one value ('open'): zero-variance column, no completion signal.",
+    "No dates, no target releases, no estimates (days/story points), no owners, no issue links.",
+    "No explicit dependency edges in the source text; the DAG here is an ordering-based inference.",
+    "Items are heterogeneous in granularity: 1 to 5 API names per item (char_len 16-75).",
+    "Verb is not a reliable scope signal ('Implement tensordot' where tensordot already exists).",
+    "Phases are equal-weight headings, not effort weights; item counts are not effort."
+  ]
+}

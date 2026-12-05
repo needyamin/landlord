@@ -837,7 +837,7 @@ fn manip_roll(a, shift: int, axis: int) -> NDArray {
 }
 
 // Complex FFT of any length; falls back to Bluestein's chirp-z algorithm.
-fn fft_any(re: list, im: list) -> list {
+public fn fft_any(re: list, im: list) -> list {
     let n = len(re);
     if n == 0 {
         return list(list(), list());

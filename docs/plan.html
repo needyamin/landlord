@@ -303,7 +303,7 @@
 <header class="bar">
   <div class="bar-inner">
     <div>
-      <p class="eyebrow">landlord 0.4.0 · 569 exports · gap closure</p>
+      <p class="eyebrow">landlord 0.5.0 · 671 exports · gap closure</p>
       <h1>What to build next</h1>
       <p class="sub">Tick what you want next, then <b>Copy list</b>.
         <span class="tally"><b id="done">0</b> of <b id="total">0</b> complete · <b id="picked">0</b> picked</span></p>
@@ -363,8 +363,8 @@ const SECTIONS = [
         desc:"<code>eig</code> refuses non-symmetric matrices, so no complex eigenvalues — which rules out stability analysis and most of control theory." },
       { id:"A7", done:true, name:"Arbitrary-length FFT, rfft, fft2", effort:"M", impact:3,
         desc:"Shipped: <code>fft_any_len</code> (Bluestein chirp-z, verified bin-by-bin against the DFT for n=6), <code>rfft</code>, <code>fft2</code>, <code>fftshift</code>/<code>ifftshift</code>." },
-      { id:"A8", name:".npy / .npz binary I/O", effort:"S", impact:3, rec:true, blocked:true,
-        desc:"Blocked: the format stores raw little-endian float64, and Spid3r has no float-to-bits primitive. <code>write_bytes</code> exists, so an int-only binary is possible; floats are not. Filed as <b>LB-37</b>." },
+      { id:"A8", done:true, name:".npy / .npz binary I/O", effort:"M", impact:3, rec:true,
+        desc:"Shipped in 0.5.0: <code>save</code>/<code>load</code> write and read the real .npy container (magic, header dict, little-endian payload) for float64/float32, int8-64, uint8-64 and bool at any rank; <code>savez</code>/<code>load_npz</code> build archives from .npy members. Verified byte-exact against numpy in both directions. The float-to-bits blocker (<b>LB-37</b>) was lifted by the runtime's <code>float_bits</code>/<code>bits_float</code> builtins." },
       { id:"A9", done:true, name:"apply_along_axis", effort:"S", impact:2,
         desc:"Shipped: <code>apply_along_axis(a, fn, axis)</code> folds a closure over each slice; the result drops one dimension." },
       { id:"A10", done:true, name:"More random distributions", effort:"M", impact:2,
@@ -384,7 +384,7 @@ const SECTIONS = [
       { id:"D1", done:true, name:"read_csv options", effort:"M", impact:3, rec:true,
         desc:"Shipped: <code>read_csv_df(path, sep, header, dtype, na_values, skiprows, nrows)</code> on an in-language RFC-4180 parser (quoted fields, doubled quotes, CRLF, blank lines)." },
       { id:"D2", name:"Writer options and formats", effort:"M", impact:2, blocked:true, chip:"partial",
-        desc:"Half shipped: <code>to_csv(path, index)</code> now quotes RFC-4180 and round-trips exactly. Excel and Parquet need zip + binary primitives (same blocker as A8, filed as <b>LB-37</b>); SQL needs a driver." },
+        desc:"Half shipped: <code>to_csv(path, index)</code> quotes RFC-4180 and round-trips exactly, and <code>loadtxt</code>/<code>savetxt</code> cover plain numeric tables. Excel is now unblocked in principle (the runtime has <code>zip_create</code>/<code>zip_read</code> and byte IO) but the OOXML reader is not written; Parquet still needs a columnar codec; SQL needs a driver." },
       { id:"D3", name:"loc / iloc and partial assignment", effort:"L", impact:3,
         desc:"<code>df.loc[mask, \"col\"] = v</code> is impossible. <code>set_col</code> replaces a whole column, so conditional updates need a rebuild." },
       { id:"D4", done:true, name:"melt, stack, unstack", effort:"M", impact:3, rec:true,
@@ -454,6 +454,28 @@ const SECTIONS = [
       { id:"M12", name:"GPU & vectorised kernels", effort:"XL", impact:3, blocked:true,
         desc:"Blocked by LB-34: no vector kernels or device backend in the runtime. Training stays CPU-only and ~400× slower than NumPy." }
     ]
+  },
+  {
+    num: "06", title: "NumPy parity batch",
+    note: "shipped in 0.5.0 — roadmap phases 1 and 3-11",
+    items: [
+      { id:"N1", done:true, name:"Named dtypes and casting", effort:"M", impact:3, rec:true,
+        desc:"Shipped: <code>int8</code>-<code>int64</code>, <code>uint8</code>-<code>uint64</code>, <code>float16/32/64</code> with two's-complement wrapping in <code>astype</code>, real float32 rounding, <code>dtype_info</code>, extended <code>iinfo</code>/<code>finfo</code>, <code>promote_types</code> and safe/same_kind/unsafe <code>can_cast</code>." },
+      { id:"N2", done:true, name:"Remaining constructors", effort:"S", impact:2,
+        desc:"Shipped: <code>empty</code>, <code>empty_like</code>, <code>identity</code>, <code>diagflat</code>, <code>tri</code>, <code>triu_indices</code>, <code>tril_indices</code>, <code>indices</code>, <code>fromfunction</code>, <code>fromiter</code>, <code>frombuffer</code>, <code>geomspace</code>, <code>asarray</code>, <code>atleast_3d</code>." },
+      { id:"N3", done:true, name:"Advanced indexing and assembly", effort:"M", impact:3, rec:true,
+        desc:"Shipped: <code>take_along_axis</code>, <code>put_along_axis</code>, <code>ix_</code>, <code>choose_index</code>, <code>extract</code>, <code>place</code>, <code>putmask</code>, <code>broadcast_arrays</code>, <code>block</code>, <code>column_stack</code>, <code>hsplit</code>/<code>vsplit</code>/<code>dsplit</code>." },
+      { id:"N4", done:true, name:"Ufunc methods", effort:"M", impact:2,
+        desc:"Shipped: <code>frexp</code>, <code>ldexp</code>, <code>modf</code>, <code>divmod</code>, <code>fmax</code>, <code>fmin</code>, and <code>ufunc_reduce</code>/<code>accumulate</code>/<code>outer</code>/<code>at</code> over add, subtract, multiply, divide, maximum, minimum, the logical ops and hypot." },
+      { id:"N5", done:true, name:"Aggregations and histograms", effort:"M", impact:2,
+        desc:"Shipped: <code>nanquantile</code>, <code>nanquantile_axis</code>, <code>nancumsum</code>, <code>nancumprod</code>, <code>average</code> with weights and <code>returned</code>, <code>histogram</code> (int or explicit bins, density, weights), <code>histogramdd</code>, <code>searchsorted</code>, <code>ediff1d</code>, <code>trapezoid</code>." },
+      { id:"N6", done:true, name:"Generator API", effort:"L", impact:3, rec:true,
+        desc:"Shipped: <code>SeedSequence</code>, <code>PCG32</code> (64-bit LCG + XSH-RR), <code>MT19937</code> (bit-identical to numpy's RandomState), <code>Generator</code> with random/integers/normal/uniform/exponential/gamma/beta/binomial/geometric/poisson/choice/permutation/shuffle/multivariate_normal, and <code>default_rng</code>/<code>legacy_rng</code>. numpy's PCG64 needs a 128-bit state the runtime does not have, so PCG32 is the honest member of that family." },
+      { id:"N7", done:true, name:"Linalg, FFT and polynomial extras", effort:"M", impact:2,
+        desc:"Shipped: <code>inner</code>, <code>vdot</code>, <code>multi_dot</code> (optimal chain order), general <code>einsum_multi</code> for any operand count, <code>einsum_path</code>, <code>fftn</code>/<code>ifftn</code>/<code>rfftn</code>/<code>irfftn</code>, <code>hfft</code>/<code>ihfft</code>, <code>fftfreq</code>/<code>rfftfreq</code>, <code>polyadd</code>/<code>polysub</code>/<code>polymul</code>/<code>polydiv</code>/<code>polypow</code>, <code>polycompanion</code>, <code>polyfromroots</code>, <code>deriv</code>/<code>integ</code>." },
+      { id:"N8", done:true, name:"Text tables", effort:"S", impact:1,
+        desc:"Shipped: <code>loadtxt(path, delimiter, skiprows, dtype)</code> and <code>savetxt(path, a, fmt, delimiter)</code> with comment/blank-line skipping and RFC-4180-free numeric parsing." }
+    ]
   }
 ];
 
@@ -463,6 +485,7 @@ const byId = new Map(all.map(i => [i.id, i]));
 let selected = new Set();
 
 /* ---------- render ---------- */
+
 const root = document.getElementById("sections");
 
 function dots(n){

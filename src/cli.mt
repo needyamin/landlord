@@ -65,7 +65,8 @@ fn cmd_version() {
     println("landlord " + core.LL_VERSION + " (data manipulation & scientific computing)");
     println("spid3r toolchain " + toolchain_version());
     println("modules: core ops manip indexing reduce linalg stats distributions");
-    println("         tests timeseries signal numerics optimize ml rand format dataframe");
+    println("         tests timeseries signal numerics optimize ml nn rand format dataframe");
+    println("         creation advanced ufunc aggx random linalgx fftx poly npyio");
 }
 
 fn toolchain_version() -> string {
@@ -231,6 +232,7 @@ fn cmd_selftest() {
     test_rand();
     test_format();
     test_dataframe();
+    test_numpy_surface();
     println("");
     println("selftest: " + string(t_pass) + " passed, " + string(t_fail) + " failed");
     if t_fail > 0 {
@@ -623,7 +625,7 @@ fn test_dataframe() {
     // dtype introspection
     check_close("finfo eps", ll.finfo(null)["eps"], 2.220446049250313e-16);
     check_eq("iinfo max", ll.iinfo(null)["max"], "9223372036854775807");
-    check_eq("result_type", ll.result_type(ll.array(list(1, 2), null), ll.array(list(1.0), null)), "float");
+    check_eq("result_type", ll.result_type(ll.array(list(1, 2), null), ll.array(list(1.0), null)), "float64");
     check_eq("can_cast", string(ll.can_cast(ll.array(list(1, 2), null), "float")), "true");
     // extra samplers: means land where they should
     rnd.set_seed(7);
@@ -1580,6 +1582,194 @@ fn cmd_bench() {
         println("  n=" + fmt.pad_l(string(n2), 8) + "  add " + fmt.pad_l(string(ta), 5) + " ms   mean " + fmt.pad_l(string(t1 - t0), 5) + " ms");
         si += 1;
     }
+}
+
+
+// ---------------------------------------------------------------------------
+// numpy surface: dtypes, constructors, advanced indexing, ufunc methods,
+// aggregations, Generator, linalg/fft/poly extras and .npy IO
+// ---------------------------------------------------------------------------
+
+fn test_numpy_surface() {
+    println("[numpy-surface]");
+
+    // ---- phase 1: named dtypes ----
+    let ints = ll.array(list(1, 2, 300), null);
+    check_eq("dtype_of int array", ll.dtype_of(ints), "int64");
+    check_eq("astype uint8 wraps", string(ll.astype(ints, "uint8").to_list()), "[1, 2, 44]");
+    check_eq("astype int8 wraps", string(ll.astype(ll.array(list(-1, -129, 127, 128), null), "int8").to_list()), "[-1, 127, 127, -128]");
+    check_eq("uint8 name survives", ll.dtype_of(ll.astype(ints, "uint8")), "uint8");
+    check_eq("iinfo int8 min", ll.iinfo("int8")["min"], "-128");
+    check_eq("iinfo uint8 max", ll.iinfo("uint8")["max"], "255");
+    check_close("finfo float32 eps", ll.finfo("float32")["eps"], 1.1920928955078125e-07);
+    check_eq("dtype_info itemsize", ll.dtype_info("int16")["itemsize"], "2");
+    check_eq("promote uint8+int8", ll.promote_types("uint8", "int8"), "int16");
+    check_eq("promote int64+uint64", ll.promote_types("int64", "uint64"), "float64");
+    check_eq("can_cast uint8->int16", ll.can_cast("uint8", "int16"), "true");
+    check_eq("can_cast int8->uint8", ll.can_cast("int8", "uint8"), "false");
+    check_eq("can_cast unsafe", ll.can_cast("int8", "uint8", "unsafe"), "true");
+    check_eq("astype bool", string(ll.astype(ll.array(list(0.0, 2.0, -1.0), null), "bool").to_list()), "[false, true, true]");
+
+    // ---- phase 3: constructors ----
+    check_eq("empty int32", ll.dtype_of(ll.empty(list(2, 2), "int32")), "int32");
+    check_eq("identity", string(ll.identity(2, "int").to_list()), "[[1, 0], [0, 1]]");
+    check_eq("diagflat k=1", string(ll.diagflat(ll.array(list(1, 2), null), 1).to_list()), "[[0.0, 1.0, 0.0], [0.0, 0.0, 2.0], [0.0, 0.0, 0.0]]");
+    check_eq("tri", string(ll.tri(2, 3, 0, "int").to_list()), "[[1, 0, 0], [1, 1, 0]]");
+    let ti = ll.triu_indices(3, 0, null);
+    check_eq("triu_indices rows", string(ti[0].to_list()), "[0, 0, 0, 1, 1, 2]");
+    check_eq("tril_indices cols", string(ll.tril_indices(2, 0, 3)[1].to_list()), "[0, 0, 1]");
+    check_eq("indices shape", ll.shape_str(ll.indices(list(2, 3)).shape), "(2, 2, 3)");
+    check_eq("fromfunction", string(ll.fromfunction(fn(ix) { return float(ix[0] * 10 + ix[1]); }, list(2, 3), "int").to_list()), "[[0, 1, 2], [10, 11, 12]]");
+    check_eq("fromiter", string(ll.fromiter(list(1, 2, 3, 4), "uint8", 3).to_list()), "[1, 2, 3]");
+    check_eq("geomspace", string(ll.geomspace(1.0, 1000.0, 4, true).to_list()), "[1.0, 10.0, 100.0, 1000.0]");
+    check_eq("atleast_3d", ll.shape_str(ll.atleast_3d(ll.array(list(1, 2, 3), null)).shape), "(1, 3, 1)");
+    check_eq("frombuffer uint8", string(ll.frombuffer(hex_decode("0102ff"), "uint8", null, 0).to_list()), "[1, 2, 255]");
+    check_eq("frombuffer int8", string(ll.frombuffer(hex_decode("0102ff"), "int8", null, 0).to_list()), "[1, 2, -1]");
+
+    // ---- phase 4: advanced indexing ----
+    let a23 = ll.array(list(list(10, 20, 30), list(40, 50, 60)), null);
+    let pick = ll.array(list(list(2, 1, 0), list(0, 0, 1)), null);
+    check_eq("take_along_axis", string(ll.take_along_axis(a23, pick, 1).to_list()), "[[30, 20, 10], [40, 40, 50]]");
+    let scatter = ll.zeros(list(2, 3));
+    ll.put_along_axis(scatter, pick, ll.array(list(list(1.0, 2.0, 3.0), list(4.0, 5.0, 6.0)), null), 1);
+    check_eq("put_along_axis", string(scatter.to_list()), "[[3.0, 2.0, 1.0], [5.0, 6.0, 0.0]]");
+    check_eq("ix_ shapes", ll.shape_str(ll.ix_(list(ll.array(list(0, 2), null), ll.array(list(1), null)))[0].shape), "(2, 1)");
+    check_eq("choose_index", string(ll.choose_index(ll.array(list(0, 1, 0), null), list(ll.array(list(1, 2, 3), null), ll.array(list(9, 8, 7), null))).to_list()), "[1.0, 8.0, 3.0]");
+    check_eq("extract", string(ll.extract(ll.greater(a23, 25.0), a23).to_list()), "[30, 40, 50, 60]");
+    let placed = ll.zeros(list(2, 3));
+    ll.place(placed, ll.greater(a23, 25.0), list(7.0));
+    check_eq("place", string(placed.to_list()), "[[0.0, 0.0, 7.0], [7.0, 7.0, 7.0]]");
+    let masked = ll.zeros(list(2, 3));
+    ll.putmask(masked, ll.greater(a23, 25.0), list(1.0, 2.0));
+    check_eq("putmask cycles", string(masked.to_list()), "[[0.0, 0.0, 1.0], [2.0, 1.0, 2.0]]");
+    check_eq("broadcast_arrays", ll.shape_str(ll.broadcast_arrays(list(ll.zeros(list(2, 1)), ll.zeros(list(1, 3))))[1].shape), "(2, 3)");
+    let blk = ll.block(list(list(ll.array(list(list(1, 2)), null), ll.array(list(list(3, 4)), null)), list(ll.array(list(list(5, 6)), null), ll.array(list(list(7, 8)), null))));
+    check_eq("block", string(blk.to_list()), "[[1, 2, 3, 4], [5, 6, 7, 8]]");
+    check_eq("column_stack", string(ll.column_stack(list(ll.array(list(1, 2, 3), null), ll.array(list(4, 5, 6), null))).to_list()), "[[1, 4], [2, 5], [3, 6]]");
+    check_eq("hsplit parts", string(len(ll.hsplit(a23, 3))), "3");
+    check_eq("vsplit first", string(ll.vsplit(a23, 2)[0].to_list()), "[[10, 20, 30]]");
+
+    // ---- phase 5: ufunc methods ----
+    let fr = ll.frexp(ll.array(list(0.0, 1.0, 3.0, -4.0), null));
+    check_eq("frexp mantissa", string(fr["mantissa"].to_list()), "[0.0, 0.5, 0.75, -0.5]");
+    check_eq("frexp exponent", string(fr["exponent"].to_list()), "[0, 1, 2, 3]");
+    check_eq("ldexp roundtrip", string(ll.ldexp(fr["mantissa"], fr["exponent"]).to_list()), "[0.0, 1.0, 3.0, -4.0]");
+    let mf = ll.modf(ll.array(list(3.75, -2.5), null));
+    check_eq("modf fractional", string(mf["fractional"].to_list()), "[0.75, -0.5]");
+    check_eq("modf integral", string(mf["integral"].to_list()), "[3.0, -2.0]");
+    let dm = ll.divmod(ll.array(list(7, -7), null), ll.array(list(3, 3), null));
+    check_eq("divmod quotient", string(dm["quotient"].to_list()), "[2.0, -3.0]");
+    check_eq("divmod remainder", string(dm["remainder"].to_list()), "[1.0, 2.0]");
+    check_eq("fmax ignores nan", string(ll.fmax(ll.array(list(1.0, nan(), 3.0), null), ll.array(list(2.0, 5.0, nan()), null)).to_list()), "[2.0, 5.0, 3.0]");
+    check_eq("fmin ignores nan", string(ll.fmin(ll.array(list(1.0, nan(), 3.0), null), ll.array(list(2.0, 5.0, nan()), null)).to_list()), "[1.0, 5.0, 3.0]");
+    check_eq("ufunc_reduce axis1", string(ll.ufunc_reduce(a23, "add", 1).to_list()), "[60.0, 150.0]");
+    check_eq("ufunc_reduce maximum axis0", string(ll.ufunc_reduce(a23, "maximum", 0).to_list()), "[40.0, 50.0, 60.0]");
+    check_eq("ufunc_accumulate flat", string(ll.ufunc_accumulate(ll.array(list(1, 2, 3), null), "multiply", null).to_list()), "[1.0, 2.0, 6.0]");
+    check_eq("ufunc_outer", string(ll.ufunc_outer(ll.array(list(1, 2), null), ll.array(list(3, 4, 5), null), "multiply").to_list()), "[[3.0, 4.0, 5.0], [6.0, 8.0, 10.0]]");
+    let at_target = ll.zeros(list(5));
+    ll.ufunc_at(at_target, ll.array(list(0, 2, 2), null), ll.array(list(1.0, 2.0, 3.0), null), "add");
+    check_eq("ufunc_at", string(at_target.to_list()), "[1.0, 0.0, 5.0, 0.0, 0.0]");
+
+    // ---- phase 6: aggregations ----
+    let gappy = ll.array(list(1.0, nan(), 3.0, 4.0), null);
+    check_close("nanquantile median", ll.nanquantile(gappy, 0.5), 3.0);
+    check_close("nanquantile max", ll.nanquantile(gappy, 1.0), 4.0);
+    check_eq("nancumsum", string(ll.nancumsum(gappy, null).to_list()), "[1.0, 1.0, 4.0, 8.0]");
+    check_eq("nancumprod", string(ll.nancumprod(ll.array(list(2.0, nan(), 3.0), null), null).to_list()), "[2.0, 2.0, 6.0]");
+    check_close("average weighted", ll.average(ll.array(list(1.0, 2.0, 3.0), null), list(1.0, 1.0, 2.0), null, false), 2.25);
+    let avg_ret = ll.average(ll.array(list(1.0, 2.0, 3.0), null), list(1.0, 1.0, 2.0), null, true);
+    check_close("average sum_of_weights", avg_ret["sum_of_weights"], 4.0);
+    let h = ll.histogram(ll.array(list(1.0, 2.0, 2.0, 3.0, 5.0), null), 4, list(1.0, 5.0), false, null);
+    check_eq("histogram counts", string(h["hist"].to_list()), "[1.0, 2.0, 1.0, 1.0]");
+    check_eq("histogram edges", string(h["edges"].to_list()), "[1.0, 2.0, 3.0, 4.0, 5.0]");
+    let hd = ll.histogramdd(ll.array(list(list(0.1, 0.1), list(0.9, 0.9), list(0.5, 0.5)), null), 2);
+    check_eq("histogramdd shape", ll.shape_str(hd["hist"].shape), "(2, 2)");
+    check_eq("searchsorted", string(ll.searchsorted(ll.array(list(1.0, 3.0, 5.0), null), list(0.0, 3.0, 6.0), "left").to_list()), "[0, 1, 3]");
+    check_eq("searchsorted right", string(ll.searchsorted(ll.array(list(1.0, 3.0, 5.0), null), list(3.0), "right").to_list()), "[2]");
+    check_eq("ediff1d", string(ll.ediff1d(ll.array(list(1.0, 4.0, 9.0), null), list(99.0), list(-1.0)).to_list()), "[-1.0, 3.0, 5.0, 99.0]");
+    check_close("trapezoid", ll.trapezoid(ll.array(list(1.0, 2.0, 3.0), null), null, 1.0, null), 4.0);
+
+    // ---- phase 7: Generator ----
+    let rng = ll.default_rng(42);
+    check_eq("default_rng random", rng.random(list(3)).str(), "[0.0784, 0.6485, 0.6284]");
+    check_eq("default_rng reproducible", ll.default_rng(42).random(list(3)).str(), ll.default_rng(42).random(list(3)).str());
+    check_eq("integers in range", rng.integers(0, 10, list(1)).data[0] < 10, "true");
+    let legacy = ll.legacy_rng(0);
+    check_eq("MT19937 matches numpy", legacy.random(list(3)).str(), "[0.5488, 0.5928, 0.7152]");
+    check_eq("permutation sorted", string(ll.sort(rng.permutation(5), false).to_list()), "[0, 1, 2, 3, 4]");
+    let drawn = rng.choice(ll.array(list(10, 20, 30), null), list(3), false, null);
+    check_eq("choice without replacement", string(len(drawn.to_list())), "3");
+    let mv = rng.multivariate_normal(list(0.0, 0.0), list(list(1.0, 0.5), list(0.5, 2.0)), 4);
+    check_eq("multivariate_normal shape", ll.shape_str(mv.shape), "(4, 2)");
+
+    // ---- phase 8: linalg extras ----
+    let m2 = ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null);
+    let n2 = ll.array(list(list(5.0, 6.0), list(7.0, 8.0)), null);
+    check_close("vdot", ll.vdot(m2, n2), 70.0);
+    check_eq("inner", string(ll.inner(m2, n2).to_list()), "[[17.0, 23.0], [39.0, 53.0]]");
+    let chain = ll.multi_dot(list(ll.array(list(list(1.0, 2.0, 3.0), list(4.0, 5.0, 6.0)), null), ll.array(list(list(1.0, 2.0), list(3.0, 4.0), list(5.0, 6.0)), null), ll.eye(2, null)));
+    check_eq("multi_dot", string(chain.to_list()), "[[22.0, 28.0], [49.0, 64.0]]");
+    check_eq("einsum multi 3 ops", string(ll.einsum_multi("ij,jk,kl->il", list(m2, n2, ll.eye(2, null))).to_list()), "[[19.0, 22.0], [43.0, 50.0]]");
+    check_eq("einsum diagonal", string(ll.einsum_multi("ii->i", list(m2)).to_list()), "[1.0, 4.0]");
+    check_eq("einsum_path size", string(len(ll.einsum_path(list(m2, n2, ll.eye(2, null))))), "4");
+
+    // ---- phase 9: fft ----
+    let grid = ll.array(list(list(1.0, 2.0, 3.0), list(4.0, 5.0, 6.0)), null);
+    let F = ll.fftn(grid, null);
+    check_eq("fftn shape", ll.shape_str(F.shape), "(2, 3, 2)");
+    check_close("fftn dc", F.data[0], 21.0);
+    check_close("fftn re(0,1)", F.data[2], -3.0);
+    check_close("fftn im(0,1)", F.data[3], 1.7320508);
+    let back = ll.ifftn(F, null);
+    check_close("ifftn roundtrip", back.data[8], 5.0);
+    let rf = ll.rfftn(grid, null);
+    check_eq("rfftn shape", ll.shape_str(rf.shape), "(2, 2, 2)");
+    let roundtrip = ll.irfftn(rf, list(2, 3), null);
+    check_close("irfftn roundtrip", roundtrip.data[4], 5.0);
+    check_eq("hfft", string(ll.hfft(ll.array(list(1.0, 2.0, 3.0), null), 4).to_list()), "[8.0, -2.0, 0.0, -2.0]");
+    check_eq("fftfreq", string(ll.fftfreq(5, 1.0).to_list()), "[0.0, 0.2, 0.4, -0.4, -0.2]");
+    check_eq("rfftfreq", string(ll.rfftfreq(4, 1.0).to_list()), "[0.0, 0.25, 0.5]");
+
+    // ---- phase 10: polynomials ----
+    let p = ll.array(list(1.0, 0.0, -1.0), null);
+    let q = ll.array(list(1.0, 1.0), null);
+    check_eq("polyadd", string(ll.polyadd(p, q).to_list()), "[1.0, 1.0, 0.0]");
+    check_eq("polysub", string(ll.polysub(p, q).to_list()), "[1.0, -1.0, -2.0]");
+    check_eq("polymul", string(ll.polymul(p, q).to_list()), "[1.0, 1.0, -1.0, -1.0]");
+    let dv = ll.polydiv(p, q);
+    check_eq("polydiv quotient", string(dv["quotient"].to_list()), "[1.0, -1.0]");
+    check_eq("polydiv remainder", string(dv["remainder"].to_list()), "[0.0]");
+    check_eq("polypow", string(ll.polypow(q, 2).to_list()), "[1.0, 2.0, 1.0]");
+    check_eq("deriv", string(ll.deriv(p, 1).to_list()), "[2.0, 0.0]");
+    check_eq("integ", string(ll.integ(ll.array(list(2.0, 1.0), null), 1, 0.0).to_list()), "[1.0, 1.0, 0.0]");
+    check_eq("polycompanion", string(ll.polycompanion(p).to_list()), "[[0.0, 1.0], [1.0, 0.0]]");
+    check_eq("polyfromroots", string(ll.polyfromroots(list(1.0, -1.0)).to_list()), "[1.0, 0.0, -1.0]");
+    check_eq("polytrim", string(ll.polytrim(ll.array(list(0.0, 0.0, 3.0, 1.0), null)).to_list()), "[3.0, 1.0]");
+
+    // ---- phase 11: npy / npz / text ----
+    try {
+        dir_create("build/tmp");
+    } catch (_e) {
+        let ignored = 0;
+    }
+    let sample = ll.array(list(list(1.5, -2.25, 3.0), list(-4.0, 5.125, 6.0)), null);
+    ll.save("build/tmp/selftest_npy.npy", sample);
+    let loaded = ll.load("build/tmp/selftest_npy.npy").unwrap();
+    check_eq("npy roundtrip", string(loaded.to_list()), "[[1.5, -2.25, 3.0], [-4.0, 5.125, 6.0]]");
+    check_eq("npy dtype", ll.dtype_of(loaded), "float64");
+    let cube = ll.arange(0, 8, 1).reshape(list(2, 2, 2));
+    ll.save("build/tmp/selftest_cube.npy", cube);
+    check_eq("npy 3d shape", ll.shape_str(ll.load("build/tmp/selftest_cube.npy").unwrap().shape), "(2, 2, 2)");
+    let u8 = ll.astype(ll.array(list(1, 200, 255), null), "uint8");
+    ll.save("build/tmp/selftest_u8.npy", u8);
+    check_eq("npy uint8 dtype", ll.dtype_of(ll.load("build/tmp/selftest_u8.npy").unwrap()), "uint8");
+    ll.savez("build/tmp/selftest.npz", map("x", sample, "y", u8));
+    let archive = ll.load_npz("build/tmp/selftest.npz").unwrap();
+    check_eq("npz keys", string(len(archive.keys())), "2");
+    check_eq("npz member", string(archive["x"].to_list()), "[[1.5, -2.25, 3.0], [-4.0, 5.125, 6.0]]");
+    ll.savetxt("build/tmp/selftest.txt", sample, "%.3f", " ");
+    let txt = ll.loadtxt("build/tmp/selftest.txt", null, 0, "float64");
+    check_eq("savetxt/loadtxt roundtrip", string(txt.to_list()), "[[1.5, -2.25, 3.0], [-4.0, 5.125, 6.0]]");
 }
 
 // ---------------------------------------------------------------------------

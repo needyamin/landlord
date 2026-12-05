@@ -1,0 +1,133 @@
+item_id,phase,phase_name,item,status,char_len,verb,capability_area,complexity,has_module,notes
+P01-01,1,Advanced Data Types,Implement complex64 and complex128 data types.,open,46,Implement,dtype,M,TRUE,
+P01-02,1,Advanced Data Types,"Implement unsigned integer types (uint8, uint16, uint32, uint64).",open,65,Implement,dtype,M,TRUE,
+P01-03,1,Advanced Data Types,"Add fixed-width integer types (int8, int16, int32, int64).",open,58,Add,dtype,M,TRUE,
+P01-04,1,Advanced Data Types,Implement extended floating-point types where supported.,open,56,Implement,dtype,S,TRUE,
+P01-05,1,Advanced Data Types,Implement structured and record arrays.,open,39,Implement,dtype,M,TRUE,
+P01-06,1,Advanced Data Types,Improve dtype promotion and casting rules.,open,42,Improve,dtype,M,TRUE,
+P01-07,1,Advanced Data Types,"Add safe, unsafe, and same-kind casting modes.",open,46,Add,dtype,M,TRUE,
+P01-08,1,Advanced Data Types,Implement byte-order and endian support.,open,40,Implement,dtype,M,TRUE,
+P02-01,2,Advanced Array Memory Management,Implement zero-copy array views.,open,32,Implement,memory,S,TRUE,
+P02-02,2,Advanced Array Memory Management,Implement strided array storage.,open,32,Implement,memory,S,TRUE,
+P02-03,2,Advanced Array Memory Management,Support non-contiguous arrays.,open,30,Support,memory,S,TRUE,
+P02-04,2,Advanced Array Memory Management,Implement C-contiguous and Fortran-contiguous layouts.,open,54,Implement,memory,M,TRUE,
+P02-05,2,Advanced Array Memory Management,Add memory-sharing detection.,open,29,Add,memory,S,TRUE,
+P02-06,2,Advanced Array Memory Management,Implement memory-mapped arrays.,open,31,Implement,memory,S,TRUE,overlaps P11-08 memory-mapped file loading
+P02-07,2,Advanced Array Memory Management,Add efficient array copying and memory allocation.,open,50,Add,memory,M,TRUE,
+P02-08,2,Advanced Array Memory Management,Implement read-only array views.,open,32,Implement,memory,S,TRUE,
+P02-09,2,Advanced Array Memory Management,Support negative-stride views.,open,30,Support,memory,S,TRUE,
+P03-01,3,Complete Array Creation API,"Implement diag, diagflat, and tri.",open,34,Implement,creation,M,TRUE,already defined in linalg.mt: diag
+P03-02,3,Complete Array Creation API,Implement triu_indices and tril_indices.,open,40,Implement,creation,M,TRUE,
+P03-03,3,Complete Array Creation API,Implement indices and fromfunction.,open,35,Implement,creation,M,TRUE,
+P03-04,3,Complete Array Creation API,Implement fromiter and frombuffer.,open,34,Implement,creation,M,TRUE,
+P03-05,3,Complete Array Creation API,Implement geomspace and logspace.,open,33,Implement,creation,M,TRUE,already defined in core.mt: logspace
+P03-06,3,Complete Array Creation API,Implement meshgrid with indexing options.,open,41,Implement,creation,S,TRUE,already defined in manip.mt: meshgrid
+P03-07,3,Complete Array Creation API,Implement vander.,open,17,Implement,creation,S,TRUE,already defined in linalg.mt: vander
+P03-08,3,Complete Array Creation API,Add advanced identity and empty-array constructors.,open,51,Add,creation,M,TRUE,
+P03-09,3,Complete Array Creation API,Improve array-like object conversion.,open,37,Improve,creation,S,TRUE,
+P04-01,4,Advanced Indexing and Manipulation,Implement complete NumPy-style advanced indexing.,open,49,Implement,indexing,L,TRUE,
+P04-02,4,Advanced Indexing and Manipulation,Support mixed integer-array and slice indexing.,open,47,Support,indexing,M,TRUE,
+P04-03,4,Advanced Indexing and Manipulation,Implement ix_ for cross-product indexing.,open,41,Implement,indexing,S,TRUE,
+P04-04,4,Advanced Indexing and Manipulation,Implement take_along_axis and put_along_axis.,open,45,Implement,indexing,M,TRUE,
+P04-05,4,Advanced Indexing and Manipulation,"Implement choose, select, and extract.",open,38,Implement,indexing,M,TRUE,already defined in ops.mt: select
+P04-06,4,Advanced Indexing and Manipulation,Implement place and putmask.,open,28,Implement,indexing,M,TRUE,
+P04-07,4,Advanced Indexing and Manipulation,Add broadcast_arrays.,open,21,Add,manipulation,S,TRUE,"broadcast helper -> manipulation, not indexing"
+P04-08,4,Advanced Indexing and Manipulation,Improve broadcast_shapes.,open,25,Improve,manipulation,S,TRUE,"broadcast helper -> manipulation, not indexing; already defined in ops.mt: broadcast_shapes"
+P04-09,4,Advanced Indexing and Manipulation,Implement block and column_stack.,open,33,Implement,manipulation,M,TRUE,"stacking -> manipulation, not indexing"
+P04-10,4,Advanced Indexing and Manipulation,"Implement dsplit, hsplit, and vsplit.",open,37,Implement,manipulation,M,TRUE,"splitting -> manipulation, not indexing"
+P04-11,4,Advanced Indexing and Manipulation,Add complete reshape and transpose compatibility.,open,49,Add,manipulation,L,TRUE,"reshape/transpose -> manipulation, not indexing; already defined in core.mt, manip.mt: reshape, transpose"
+P05-01,5,Universal Functions (Ufuncs),Implement the complete NumPy-style ufunc interface.,open,51,Implement,ufunc,L,TRUE,
+P05-02,5,Universal Functions (Ufuncs),Support out parameters for reusable output arrays.,open,50,Support,ufunc,S,TRUE,
+P05-03,5,Universal Functions (Ufuncs),Support where conditions in ufunc operations.,open,45,Support,ufunc,S,TRUE,
+P05-04,5,Universal Functions (Ufuncs),"Implement reduce, accumulate, reduceat, and outer.",open,50,Implement,ufunc,M,TRUE,ufunc methods (reduce/accumulate/reduceat/outer); counted as ufunc; already defined in linalg.mt: outer
+P05-05,5,Universal Functions (Ufuncs),Add at operations for indexed updates.,open,38,Add,ufunc,S,TRUE,
+P05-06,5,Universal Functions (Ufuncs),Implement frexp and ldexp.,open,26,Implement,ufunc,M,TRUE,
+P05-07,5,Universal Functions (Ufuncs),Implement modf and divmod.,open,26,Implement,ufunc,M,TRUE,
+P05-08,5,Universal Functions (Ufuncs),"Implement maximum, minimum, fmax, and fmin.",open,43,Implement,ufunc,M,TRUE,"already defined in ops.mt: maximum, minimum"
+P05-09,5,Universal Functions (Ufuncs),Add complete floating-point mathematical functions.,open,51,Add,ufunc,L,TRUE,
+P05-10,5,Universal Functions (Ufuncs),Implement complex mathematical functions.,open,41,Implement,ufunc,S,TRUE,
+P05-11,5,Universal Functions (Ufuncs),"Add logical, bitwise, and comparison ufuncs.",open,44,Add,ufunc,M,TRUE,
+P05-12,5,Universal Functions (Ufuncs),Improve floating-point error handling.,open,38,Improve,ufunc,S,TRUE,
+P06-01,6,Advanced Reduction and Statistics Primitives,Implement nanargmin and nanargmax.,open,34,Implement,reduction,M,TRUE,"already defined in stats.mt: nanargmax, nanargmin"
+P06-02,6,Advanced Reduction and Statistics Primitives,Implement nancumsum and nancumprod.,open,35,Implement,reduction,M,TRUE,
+P06-03,6,Advanced Reduction and Statistics Primitives,Implement nanquantile and nanpercentile.,open,40,Implement,statistics,M,TRUE,already defined in stats.mt: nanpercentile
+P06-04,6,Advanced Reduction and Statistics Primitives,Implement quantile and percentile interpolation methods.,open,56,Implement,statistics,M,TRUE,"already defined in stats.mt: percentile, quantile"
+P06-05,6,Advanced Reduction and Statistics Primitives,Add average with weights.,open,25,Add,statistics,S,TRUE,
+P06-06,6,Advanced Reduction and Statistics Primitives,Implement cov and corrcoef.,open,27,Implement,statistics,M,TRUE,"already defined in stats.mt: corrcoef, cov"
+P06-07,6,Advanced Reduction and Statistics Primitives,"Implement histogram, histogram2d, and histogramdd.",open,50,Implement,statistics,M,TRUE,already defined in stats.mt: histogram2d
+P06-08,6,Advanced Reduction and Statistics Primitives,Add bincount and digitize.,open,26,Add,statistics,M,TRUE,"already defined in stats.mt: bincount, digitize"
+P06-09,6,Advanced Reduction and Statistics Primitives,Implement searchsorted.,open,23,Implement,statistics,S,TRUE,search/count utility; classified statistics
+P06-10,6,Advanced Reduction and Statistics Primitives,Add ediff1d and trapezoid.,open,26,Add,statistics,M,TRUE,
+P07-01,7,Random Number Generation,Implement the Generator API.,open,28,Implement,random,S,TRUE,rand.mt exposes bare functions; no Generator class today
+P07-02,7,Random Number Generation,Implement the BitGenerator architecture.,open,40,Implement,random,L,TRUE,architectural: requires a new BitGenerator layer under rand.mt
+P07-03,7,Random Number Generation,Add PCG64 and PCG64DXSM generators.,open,35,Add,random,M,TRUE,
+P07-04,7,Random Number Generation,Add MT19937 and Philox generators.,open,34,Add,random,M,TRUE,
+P07-05,7,Random Number Generation,Implement reproducible random states.,open,37,Implement,random,S,TRUE,
+P07-06,7,Random Number Generation,Add default_rng.,open,16,Add,random,S,TRUE,
+P07-07,7,Random Number Generation,"Implement integers, choice, shuffle, and permutation.",open,53,Implement,random,M,TRUE,"already defined in rand.mt: choice, permutation, shuffle"
+P07-08,7,Random Number Generation,Implement multivariate normal distributions.,open,44,Implement,random,S,TRUE,
+P07-09,7,Random Number Generation,"Add beta, gamma, binomial, exponential, geometric, and other distributions.",open,75,Add,random,M,TRUE,
+P07-10,7,Random Number Generation,Implement random sampling with replacement and without replacement.,open,67,Implement,random,M,TRUE,
+P08-01,8,Complete Linear Algebra,Improve matmul and dot compatibility.,open,37,Improve,linalg,M,TRUE,"already defined in linalg.mt: dot, matmul"
+P08-02,8,Complete Linear Algebra,Implement tensordot.,open,20,Implement,linalg,S,TRUE,already defined in linalg.mt: tensordot
+P08-03,8,Complete Linear Algebra,Implement einsum.,open,17,Implement,linalg,S,TRUE,already defined in linalg.mt: einsum
+P08-04,8,Complete Linear Algebra,Implement einsum_path.,open,22,Implement,linalg,S,TRUE,
+P08-05,8,Complete Linear Algebra,"Add inner, outer, vdot, and kron.",open,33,Add,linalg,M,TRUE,"already defined in linalg.mt: kron, outer"
+P08-06,8,Complete Linear Algebra,Implement multi_dot.,open,20,Implement,linalg,S,TRUE,
+P08-07,8,Complete Linear Algebra,Add complete QR decomposition.,open,30,Add,linalg,L,TRUE,already defined in linalg.mt: qr
+P08-08,8,Complete Linear Algebra,Improve SVD and eigenvalue decomposition.,open,41,Improve,linalg,M,TRUE,already defined in linalg.mt: svd
+P08-09,8,Complete Linear Algebra,Implement matrix_rank.,open,22,Implement,linalg,S,TRUE,already defined in linalg.mt: matrix_rank
+P08-10,8,Complete Linear Algebra,Implement matrix_power.,open,23,Implement,linalg,S,TRUE,already defined in linalg.mt: matrix_power
+P08-11,8,Complete Linear Algebra,Add cond and norm compatibility.,open,32,Add,linalg,M,TRUE,"already defined in linalg.mt: cond, norm"
+P08-12,8,Complete Linear Algebra,"Implement solve, lstsq, inv, and pinv improvements.",open,51,Implement,linalg,M,TRUE,"already defined in linalg.mt: inv, lstsq, pinv, solve"
+P08-13,8,Complete Linear Algebra,Add batched matrix operations.,open,30,Add,linalg,L,TRUE,
+P08-14,8,Complete Linear Algebra,Improve numerical stability and singular matrix handling.,open,57,Improve,linalg,L,TRUE,
+P09-01,9,Complete FFT Module,Support arbitrary-length FFT inputs.,open,36,Support,fft,S,TRUE,numerics.mt check_pow2 rejects non-power-of-two lengths
+P09-02,9,Complete FFT Module,"Implement fft, ifft, rfft, and irfft.",open,37,Implement,fft,M,TRUE,"already defined in numerics.mt: ifft, rfft"
+P09-03,9,Complete FFT Module,"Implement fft2, ifft2, rfft2, and irfft2.",open,41,Implement,fft,M,TRUE,already defined in numerics.mt: fft2
+P09-04,9,Complete FFT Module,"Implement fftn, ifftn, rfftn, and irfftn.",open,41,Implement,fft,M,TRUE,
+P09-05,9,Complete FFT Module,Implement hfft and ihfft.,open,25,Implement,fft,M,TRUE,
+P09-06,9,Complete FFT Module,Add fftfreq and rfftfreq.,open,25,Add,fft,M,TRUE,
+P09-07,9,Complete FFT Module,Implement fftshift and ifftshift.,open,33,Implement,fft,M,TRUE,"already defined in numerics.mt: fftshift, ifftshift"
+P09-08,9,Complete FFT Module,Support FFT axis selection.,open,27,Support,fft,S,TRUE,
+P09-09,9,Complete FFT Module,Add FFT normalization modes.,open,28,Add,fft,S,TRUE,
+P09-10,9,Complete FFT Module,Improve FFT performance and memory efficiency.,open,46,Improve,fft,M,TRUE,
+P10-01,10,Polynomial and Numerical Utilities,Expand polynomial operations.,open,29,Expand,polynomial,S,TRUE,numerics.mt already has polyval/polyfit/polyder/polyint
+P10-02,10,Polynomial and Numerical Utilities,Implement polynomial fitting and evaluation.,open,44,Implement,polynomial,M,TRUE,
+P10-03,10,Polynomial and Numerical Utilities,Add polynomial roots and derivatives.,open,37,Add,polynomial,M,TRUE,
+P10-04,10,Polynomial and Numerical Utilities,Implement polynomial integration.,open,33,Implement,polynomial,S,TRUE,
+P10-05,10,Polynomial and Numerical Utilities,Support polynomial arithmetic and composition.,open,46,Support,polynomial,M,TRUE,
+P10-06,10,Polynomial and Numerical Utilities,Improve interpolation utilities.,open,32,Improve,numeric_utility,S,TRUE,
+P10-07,10,Polynomial and Numerical Utilities,Add numerical differentiation.,open,30,Add,numeric_utility,S,TRUE,
+P10-08,10,Polynomial and Numerical Utilities,Improve numerical integration utilities.,open,40,Improve,numeric_utility,S,TRUE,
+P10-09,10,Polynomial and Numerical Utilities,Add stable floating-point comparison utilities.,open,47,Add,numeric_utility,S,TRUE,
+P11-01,11,"Array Input, Output and Interoperability",Implement NumPy-compatible .npy file support.,open,45,Implement,io,S,FALSE,no .npy/.npz code in src/; format.mt is display formatting
+P11-02,11,"Array Input, Output and Interoperability",Implement .npz archive support.,open,31,Implement,io,S,FALSE,
+P11-03,11,"Array Input, Output and Interoperability",Add compressed .npz support.,open,28,Add,io,S,FALSE,
+P11-04,11,"Array Input, Output and Interoperability",Implement save and load.,open,24,Implement,io,M,FALSE,
+P11-05,11,"Array Input, Output and Interoperability",Implement savez and savez_compressed.,open,37,Implement,io,M,FALSE,
+P11-06,11,"Array Input, Output and Interoperability",Add fromfile and tofile.,open,24,Add,io,M,FALSE,
+P11-07,11,"Array Input, Output and Interoperability",Implement loadtxt and savetxt.,open,30,Implement,io,M,FALSE,
+P11-08,11,"Array Input, Output and Interoperability",Support memory-mapped file loading.,open,35,Support,io,S,FALSE,
+P11-09,11,"Array Input, Output and Interoperability",Add binary buffer interoperability.,open,35,Add,io,S,FALSE,
+P11-10,11,"Array Input, Output and Interoperability",Implement C-compatible array data exchange.,open,43,Implement,io,S,FALSE,
+P12-01,12,Performance and Optimization,Implement SIMD-accelerated mathematical operations.,open,51,Implement,performance,L,FALSE,no SIMD/threading/perf module in src/
+P12-02,12,Performance and Optimization,Add multithreaded array computations.,open,37,Add,performance,L,FALSE,
+P12-03,12,Performance and Optimization,Optimize cache-friendly memory access.,open,38,Optimize,performance,S,FALSE,
+P12-04,12,Performance and Optimization,Implement optimized matrix multiplication.,open,42,Implement,performance,L,FALSE,
+P12-05,12,Performance and Optimization,Improve reduction performance.,open,30,Improve,performance,S,FALSE,
+P12-06,12,Performance and Optimization,Optimize array allocation and reuse.,open,36,Optimize,performance,M,FALSE,
+P12-07,12,Performance and Optimization,Add parallel sorting algorithms.,open,32,Add,performance,S,FALSE,
+P12-08,12,Performance and Optimization,Optimize broadcasting for large arrays.,open,39,Optimize,performance,S,FALSE,
+P12-09,12,Performance and Optimization,Add large-array and memory stress tests.,open,40,Add,performance,M,FALSE,
+P12-10,12,Performance and Optimization,Benchmark against NumPy across equivalent workloads.,open,52,Benchmark,performance,L,FALSE,
+P13-01,13,NumPy API Compatibility and Validation,Establish a comprehensive NumPy API compatibility matrix.,open,57,Establish,compatibility,L,TRUE,roadmap uses the word 'matrix' as a metaphor (coverage matrix)
+P13-02,13,NumPy API Compatibility and Validation,Standardize function signatures and optional arguments.,open,55,Standardize,compatibility,M,TRUE,
+P13-03,13,NumPy API Compatibility and Validation,Implement NumPy-compatible shape and axis behavior.,open,51,Implement,compatibility,M,TRUE,
+P13-04,13,NumPy API Compatibility and Validation,Match dtype promotion and casting behavior.,open,43,Match,compatibility,M,TRUE,
+P13-05,13,NumPy API Compatibility and Validation,Match exception and floating-point behavior where practical.,open,60,Match,compatibility,M,TRUE,
+P13-06,13,NumPy API Compatibility and Validation,Add differential tests against NumPy.,open,37,Add,compatibility,L,TRUE,tests.mt has no NumPy differential harness today
+P13-07,13,NumPy API Compatibility and Validation,Add randomized property-based tests.,open,36,Add,compatibility,S,TRUE,
+P13-08,13,NumPy API Compatibility and Validation,Validate numerical accuracy and edge cases.,open,43,Validate,compatibility,M,TRUE,
+P13-09,13,NumPy API Compatibility and Validation,"Maintain compatibility across Spid3r tree, VM, and native backends.",open,67,Maintain,compatibility,M,TRUE,
+P13-10,13,NumPy API Compatibility and Validation,Publish API coverage and performance reports.,open,45,Publish,compatibility,M,TRUE,
