@@ -1,0 +1,113 @@
+# ---------------------------------------------------------------------------
+# landlord — continuous integration
+#
+# Two jobs, split by what they need installed:
+#
+#   spid3r     the three in-language gates. Needs only the Spid3r toolchain.
+#   crosscheck the differential test against a real NumPy. Needs Python+NumPy,
+#              not the Spid3r toolchain.
+#
+# Why the crosscheck job exists at all (the non-obvious part of this file):
+# `selftest` and `tests/test_landlord.mt` compare against values that were
+# written by hand. In 0.5.0 that was not enough — a sign error in the FFT
+# twiddle factors made `fft`/`ifft`/`fft2` return the *conjugate* of the true
+# transform for every even length >= 4, and every hand-written expectation had
+# been recorded from the buggy output, so the whole suite was green while the
+# library was wrong. `tools/crosscheck_numpy.py` derives its expectations from
+# NumPy at run time instead of from a literal in this repo, so a self-consistent
+# bug cannot pass. It is the gate that makes that class of regression
+# unmergeable, and it must never be dropped to make a red build go away.
+# ---------------------------------------------------------------------------
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflows only read the tree; no writes to the repository are needed.
+permissions:
+  contents: read
+
+jobs:
+  spid3r:
+    name: Spid3r gates (selftest, test suite, example matrix)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        # Explicit: never rely on the runner's default cwd.
+        working-directory: ${{ github.workspace }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # ---------------------------------------------------------------------
+      # PLACEHOLDER — SPID3R TOOLCHAIN INSTALL
+      #
+      # >>> THIS STEP MUST BE REPLACED BY A MAINTAINER BEFORE THIS JOB CAN PASS. <<<
+      #
+      # Spid3r is not on PyPI/npm and this repository documents no public
+      # installer, so there is no correct command to put here yet. Replace the
+      # `run:` body below with the real installation for Spid3r 1.5.6 — for
+      # example, download the release archive for the runner's platform and
+      # extract `spid3r` onto PATH, or invoke the toolchain's own installer
+      # (`cargo install ...`, a shell installer, an internal artifact URL, ...).
+      #
+      # No URL is written above on purpose: a guessed URL would look
+      # authoritative and send people to the wrong place. Fill in the real one.
+      #
+      # `continue-on-error: false` is deliberate. Until this is replaced the
+      # job fails at this step, loudly. A CI job that quietly skips the gates
+      # is worse than no CI job, because it shows a green check that means
+      # nothing.
+      # ---------------------------------------------------------------------
+      - name: Install Spid3r toolchain (PLACEHOLDER - must be filled in)
+        continue-on-error: false
+        run: |
+          echo "::error title=CI not configured::The Spid3r toolchain install step is a placeholder."
+          echo "::error::Edit .github/workflows/ci.yml and replace the 'Install Spid3r toolchain' step with the real installer."
+          exit 1
+
+      # Sanity check that the toolchain really landed, so a broken install
+      # fails here with a clear message instead of deep inside a test run.
+      - name: Verify Spid3r toolchain
+        run: spid3r --version
+
+      - name: Self-test (in-language, 737 checks)
+        run: spid3r run src/cli.mt selftest
+
+      - name: Test suite (409 differential checks)
+        run: spid3r run tests/test_landlord.mt
+
+      # Runs every example on the tree, VM and native (AOT) backends and
+      # requires byte-identical output across all three.
+      - name: Example matrix (tree / VM / native, byte-identical)
+        run: spid3r test
+
+  crosscheck:
+    name: NumPy cross-check (136 differential checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install NumPy
+        run: python -m pip install numpy
+
+      # Expectations are computed by real NumPy, not read from this repo, so a
+      # hand-written value cannot freeze a bug in place. See the header comment.
+      - name: Cross-check against NumPy
+        run: python tools/crosscheck_numpy.py

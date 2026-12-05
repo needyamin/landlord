@@ -33,7 +33,7 @@
 Everything is implemented in Spid3r itself on flat row-major storage, runs
 identically on the tree, VM and native (AOT) backends, and ships a built-in
 test suite: **737 self-test checks + 409 differential checks, all green**,
-plus **119 checks against a real NumPy installation**
+plus **136 checks against a real NumPy installation**
 (`tools/crosscheck_numpy.py`).
 
 ```
@@ -120,7 +120,7 @@ spid3r run src/cli.mt demo        # guided tour
 spid3r run src/cli.mt selftest    # 737 assertions
 spid3r run tests/test_landlord.mt # 409 differential checks
 spid3r test                       # tree == VM == native on every example
-python tools/crosscheck_numpy.py  # 119 checks against real NumPy
+python tools/crosscheck_numpy.py  # 136 checks against real NumPy
 ```
 
 The statistics layer is one import away:
@@ -857,7 +857,7 @@ emits one Spid3r program that exercises the same inputs, runs it, and compares
 numerically with a per-case tolerance:
 
 ```bash
-python tools/crosscheck_numpy.py           # 119 checks
+python tools/crosscheck_numpy.py           # 136 checks
 python tools/crosscheck_numpy.py -v -k fft # just the FFT group, verbose
 ```
 
@@ -875,6 +875,10 @@ the hand-written checks had passed over:
 The MT19937 case is the clearest illustration: the old expectation
 `[0.5488, 0.5928, 0.7152]` was recorded from the buggy code and asserted as
 "numpy parity". NumPy's real `random_sample(3)` is `[0.5488, 0.7152, 0.6028]`.
+
+`.github/workflows/ci.yml` runs all four gates on every push and pull request —
+the three Spid3r gates in one job, the cross-check in another — so a
+self-consistent bug of this kind cannot merge.
 
 ## Design notes
 

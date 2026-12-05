@@ -25,7 +25,7 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 | 10 Polynomials | 8 | **done** — polyadd/sub/mul/div/pow, polycompanion, polyfromroots, polytrim, deriv/integ | `poly.mt` |
 | 11 I/O | 10 | **done** — byte-exact .npy and .npz, loadtxt/savetxt, n-D and all integer/float dtypes | `npyio.mt` |
 | 12 Performance | 10 | **partial** — no SIMD or threads (runtime); benchmark and chunking already present | `cli.mt bench` |
-| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 409 checks, plus `tools/crosscheck_numpy.py`: 119 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
+| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 409 checks, plus `tools/crosscheck_numpy.py`: 136 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
 
 ## Verified against numpy
 

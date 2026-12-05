@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 
@@ -340,6 +341,51 @@ def build_registry() -> Registry:
         [("stat.hist", hc, 0.0, 1e-9), ("stat.hist_edges", he, 1e-9, 1e-9)],
     )
 
+    # --- NaN-aware reductions (missing data) -------------------------------
+    # Every nan* entry point was previously fed only clean data, so the
+    # NaN-skipping paths were never exercised. Splice two holes into a copy of
+    # a base array (six valid values left) and compare against NumPy. NaN
+    # input needs no special machinery: num_lit renders it as `nan()`.
+    nb = rng.uniform(-3.0, 3.0, 8)
+    nx = nb.copy()
+    nx[2] = np.nan
+    nx[5] = np.nan
+    nq = nx / 4.0                       # small magnitudes for the product
+    nx_lit, nq_lit = arr_expr(nx), arr_expr(nq)
+
+    reg.add("nan.sum", f"ll.nansum({nx_lit})", np.nansum(nx), kind="scalar")
+    reg.add("nan.mean", f"ll.nanmean({nx_lit})", np.nanmean(nx), kind="scalar")
+    reg.add("nan.std", f"ll.nanstd({nx_lit}, 0, null, false)",
+            np.nanstd(nx, ddof=0), kind="scalar")
+    reg.add("nan.std_ddof1", f"ll.nanstd({nx_lit}, 1, null, false)",
+            np.nanstd(nx, ddof=1), kind="scalar")
+    reg.add("nan.var", f"ll.nanvar({nx_lit}, 0, null, false)",
+            np.nanvar(nx, ddof=0), kind="scalar")
+    reg.add("nan.var_ddof1", f"ll.nanvar({nx_lit}, 1, null, false)",
+            np.nanvar(nx, ddof=1), kind="scalar")
+    reg.add("nan.min", f"ll.nanmin({nx_lit})", np.nanmin(nx), kind="scalar")
+    reg.add("nan.max", f"ll.nanmax({nx_lit})", np.nanmax(nx), kind="scalar")
+    reg.add("nan.median", f"ll.nanmedian({nx_lit})", np.nanmedian(nx), kind="scalar")
+    reg.add("nan.percentile", f"ll.nanpercentile({nx_lit}, 37.5)",
+            np.nanpercentile(nx, 37.5), kind="scalar")
+    reg.add("nan.quantile", f"ll.nanquantile({nx_lit}, 0.375)",
+            np.nanquantile(nx, 0.375), kind="scalar")
+    reg.add("nan.cumsum", f"ll.nancumsum({nx_lit})", np.nancumsum(nx))
+    reg.add("nan.cumprod", f"ll.nancumprod({nq_lit})", np.nancumprod(nq))
+    reg.add("nan.argmin", f"ll.nanargmin({nx_lit})", np.nanargmin(nx),
+            kind="scalar", rtol=0, atol=0)
+    reg.add("nan.argmax", f"ll.nanargmax({nx_lit})", np.nanargmax(nx),
+            kind="scalar", rtol=0, atol=0)
+
+    # All-NaN input: NumPy warns (sum -> 0.0, mean -> nan). Silence it so the
+    # tool's own stderr stays clean; the values are still checked.
+    nz = np.full(8, np.nan)
+    nz_lit = arr_expr(nz)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        reg.add("nan.sum_all", f"ll.nansum({nz_lit})", np.nansum(nz), kind="scalar")
+        reg.add("nan.mean_all", f"ll.nanmean({nz_lit})", np.nanmean(nz), kind="scalar")
+
     # --- dtype casts -------------------------------------------------------
     raw = np.array([0, 1, 127, 128, 200, 255], dtype=int)
     reg.add("dtype.uint8_wrap", f'll.astype({arr_expr(raw, "int64")}, "uint8")',
@@ -407,11 +453,14 @@ def build_source(reg: Registry) -> str:
     return "".join(out)
 
 
-NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+# Numbers plus the special float tokens the Spid3r formatter emits ("nan",
+# "inf", "-inf"), so an all-NaN result survives the string round-trip.
+NUM_RE = re.compile(r"[-+]?(?:nan|inf|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)",
+                    re.IGNORECASE)
 
 
 def parse_payload(text: str) -> np.ndarray:
-    """Pull every number out of a printed list/scalar."""
+    """Pull every number out of a printed list/scalar (NaN/inf included)."""
     vals = [float(x) for x in NUM_RE.findall(text)]
     return np.asarray(vals, dtype=float)
 
