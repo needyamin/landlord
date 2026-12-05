@@ -199,31 +199,30 @@ public fn matmul(a, b) {
     throw "matmul: operands must be 1-D or 2-D";
 }
 
-/// Dot product of two 1-D arrays (float result).
-public fn dot(a, b) -> float {
+/// Dot product with numpy semantics.
+///
+/// 1-D x 1-D -> scalar, 2-D x 2-D -> matrix, 2-D x 1-D -> 1-D and
+/// 1-D x 2-D -> 1-D. Everything except the vector case delegates to
+/// `matmul`. The old flattened scalar form is still available as `vdot`
+/// (linalgx.mt).
+public fn dot(a, b) {
     core.check_array_pub("dot", a);
     core.check_array_pub("dot", b);
-    if len(a.shape) != 1 {
-        if len(b.shape) != 1 {
-            throw "dot: requires 1-D vectors";
+    let ra = len(a.shape);
+    let rb = len(b.shape);
+    if ra == 1 and rb == 1 {
+        if a.shape[0] != b.shape[0] {
+            throw "dot: vectors must have equal length";
         }
+        let acc = 0.0;
+        let i = 0;
+        while i < a.shape[0] {
+            acc += core.to_float_safe(a.data[i]) * core.to_float_safe(b.data[i]);
+            i += 1;
+        }
+        return acc;
     }
-    if len(a.shape) != 1 {
-        throw "dot: requires 1-D vectors";
-    }
-    if len(b.shape) != 1 {
-        throw "dot: requires 1-D vectors";
-    }
-    if a.shape[0] != b.shape[0] {
-        throw "dot: vectors must have equal length";
-    }
-    let acc = 0.0;
-    let i = 0;
-    while i < a.shape[0] {
-        acc += core.to_float_safe(a.data[i]) * core.to_float_safe(b.data[i]);
-        i += 1;
-    }
-    return acc;
+    return matmul(a, b);
 }
 
 /// Outer product of two 1-D vectors -> matrix (n, m).

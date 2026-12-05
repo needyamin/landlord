@@ -150,6 +150,14 @@ fn main() {
     close("trace", ll.trace(mm), 7.0);
     close("norm2", ll.norm(ll.array(list(3.0, 4.0), null), null), 5.0);
     close("dot", ll.dot(ll.array(list(1.0, 2.0), null), ll.array(list(3.0, 4.0), null)), 11.0);
+    // L1.1: dot dispatches on ndim, delegating the matrix cases to matmul.
+    let ldot_v = ll.array(list(1.0, 2.0), null);
+    let ldot_m = ll.array(list(list(1.0, 2.0), list(3.0, 4.0)), null);
+    chk("dot 2d2d", ll.dot(ldot_m, ldot_m).str(), "[[ 7.0, 10.0]\n [15.0, 22.0]]");
+    chk("dot 2d1d", ll.dot(ldot_m, ldot_v).str(), "[5.0, 11.0]");
+    chk("dot 1d2d", ll.dot(ldot_v, ldot_m).str(), "[7.0, 10.0]");
+    // legacy flattened scalar form survives under vdot.
+    close("vdot legacy", ll.vdot(ldot_m, ldot_m), 30.0);
     chk("cross", ll.cross(ll.array(list(1.0, 0.0, 0.0), null), ll.array(list(0.0, 1.0, 0.0), null)).str(), "[0.0, 0.0, 1.0]");
     let sym = ll.array(list(list(2.0, 1.0), list(1.0, 2.0)), null);
     let ev = ll.eig(sym).unwrap()["values"];
@@ -171,12 +179,36 @@ fn main() {
     close("vars", ll.var(d, 1), 9.166666666666666);
     close("median", ll.median(d), 5.5);
     close("q25", ll.percentile(d, 25.0), 3.25);
+    // L1.2: q list, interpolation methods, axis, legacy interpolation spelling.
+    let pct_q = list(0.0, 25.0, 50.0, 75.0, 100.0);
+    chk("pct list", ll.percentile(d, pct_q).str(), "[1.0, 3.25, 5.5, 7.75, 10.0]");
+    chk("pct lower", ll.percentile(d, pct_q, null, "lower").str(), "[1.0, 3.0, 5.0, 7.0, 10.0]");
+    chk("pct higher", ll.percentile(d, pct_q, null, "higher").str(), "[1.0, 4.0, 6.0, 8.0, 10.0]");
+    chk("pct midpoint", ll.percentile(d, pct_q, null, "midpoint").str(), "[1.0, 3.5, 5.5, 7.5, 10.0]");
+    chk("pct nearest", ll.percentile(d, pct_q, null, "nearest").str(), "[1.0, 3.0, 5.0, 8.0, 10.0]");
+    chk("pct interpolation alias", ll.percentile(d, pct_q, null, "linear", "lower").str(),
+        "[1.0, 3.0, 5.0, 7.0, 10.0]");
+    let pct_m = ll.array(list(list(1.0, 2.0, 3.0), list(4.0, 5.0, 6.0)), null);
+    chk("pct axis0", ll.percentile(pct_m, 50.0, 0).str(), "[2.5, 3.5, 4.5]");
+    chk("pct axis1", ll.percentile(pct_m, 25.0, 1).str(), "[1.5, 4.5]");
+    chk("pct axis q", ll.percentile(pct_m, list(25.0, 75.0), 0).str(),
+        "[[1.75, 2.75, 3.75]\n [3.25, 4.25, 5.25]]");
     close("std", ll.std(d, 1), 3.0276503540974917);
     chk("mode", ll.mode(ll.array(list(3, 1, 3, 2), null)).unwrap(), "3");
     let x2 = ll.array(list(1.0, 2.0, 3.0, 4.0, 5.0), null);
     let y2 = ll.array(list(2.0, 4.0, 6.0, 8.0, 10.0), null);
-    close("corr", ll.corrcoef(x2, y2), 1.0);
-    close("cov", ll.cov(x2, y2), 5.0);
+    close("corr", ll.corrcoef(x2, y2).at(list(0, 1)), 1.0);
+    close("cov", ll.cov(x2, y2).at(list(0, 1)), 5.0);
+    // L1.3: matrix outputs, rowvar / bias / ddof and weights.
+    close("cov scalar", ll.cov(x2), 2.5);
+    close("cov bias", ll.cov(x2, null, true, true), 2.0);
+    close("cov 00", ll.cov(x2, y2).at(list(0, 0)), 2.5);
+    close("cov 11", ll.cov(x2, y2).at(list(1, 1)), 10.0);
+    chk("cov mat shape", ll.shape_str(ll.cov(x2, y2).shape), "(2, 2)");
+    close("corr 00", ll.corrcoef(x2, y2).at(list(0, 0)), 1.0);
+    chk("corr mat shape", ll.shape_str(ll.corrcoef(x2, y2).shape), "(2, 2)");
+    close("cov rowvar false", ll.cov(pct_m, null, false).at(list(0, 0)), 4.5);
+    close("cov fw", ll.cov(x2, y2, true, false, null, ll.array(list(1, 3, 2, 4, 1), null)).at(list(0, 1)), 2.9818181818181824);
     chk("cumsum", ll.cumsum(ll.array(list(1.0, 2.0, 3.0), null)).str(), "[1.0, 3.0, 6.0]");
     chk("diff", ll.diff(ll.array(list(1.0, 4.0, 9.0), null)).str(), "[3.0, 5.0]");
     chk("bincount", ll.bincount(ll.array(list(0, 1, 1), null), 0).str(), "[1, 2]");

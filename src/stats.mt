@@ -97,31 +97,191 @@ public fn mode(a) {
     return ok(values.data[best_i]);
 }
 
-/// Percentile with linear interpolation (q in [0, 100]).
-public fn percentile(a, q: float) -> float {
-    core.check_array_pub("percentile", a);
-    if q < 0.0 {
-        if q > 100.0 {
-            throw "percentile: q must be in [0, 100]";
-        }
+// numpy's "nearest" interpolation rounds halves to even; the runtime's
+// built-in round() rounds halves away from zero, so do it explicitly.
+fn pct_round_even(v: float) -> int {
+    let f = mf.m_floor(v);
+    let frac = v - f;
+    if frac < 0.5 {
+        return int(f);
     }
-    if q > 100.0 {
-        throw "percentile: q must be in [0, 100]";
+    if frac > 0.5 {
+        return int(f) + 1;
     }
-    let sorted = mn.sort(a, false);
-    let n = len(sorted.data);
+    let i = int(f);
+    if i % 2 == 0 {
+        return i;
+    }
+    return i + 1;
+}
+
+/// One percentile of an ascending list of floats (numpy interpolation rules).
+fn pct_from_sorted(vals: list, q: float, how: string) -> float {
+    let n = len(vals);
     if n == 0 {
         return nan();
     }
-    if n == 1 {
-        return core.to_float_safe(sorted.data[0]);
+    // numpy propagates NaN to every percentile, not just the high ones.
+    let j = 0;
+    while j < n {
+        if is_nan(core.to_float_safe(vals[j])) {
+            return nan();
+        }
+        j += 1;
     }
-    let rank = (q / 100.0) * float(n - 1);
-    let lo = int(mf.m_floor(rank));
-    let frac = rank - float(lo);
-    let x = core.to_float_safe(sorted.data[lo]);
-    let y = core.to_float_safe(sorted.data[lo + 1]);
-    return x + (y - x) * frac;
+    if n == 1 {
+        return core.to_float_safe(vals[0]);
+    }
+    let v = (q / 100.0) * float(n - 1);
+    let lo = int(mf.m_floor(v));
+    if lo > n - 1 {
+        lo = n - 1;
+    }
+    let frac = v - float(lo);
+    let hi = lo;
+    if frac > 0.0 {
+        hi = lo + 1;
+    }
+    if hi > n - 1 {
+        hi = n - 1;
+    }
+    let lv = core.to_float_safe(vals[lo]);
+    let hv = core.to_float_safe(vals[hi]);
+    if how == "lower" {
+        return lv;
+    }
+    if how == "higher" {
+        return hv;
+    }
+    if how == "midpoint" {
+        return 0.5 * (lv + hv);
+    }
+    if how == "nearest" {
+        let r = pct_round_even(v);
+        if r < 0 {
+            r = 0;
+        }
+        if r > n - 1 {
+            r = n - 1;
+        }
+        return core.to_float_safe(vals[r]);
+    }
+    return lv + (hv - lv) * frac;
+}
+
+/// Sort via manip's NaN-safe comparator (NaN goes last, as in numpy).
+fn pct_sorted(vals: list) -> list {
+    let arr = new NDArray(list(len(vals)), vals, "float");
+    return mn.sort(arr, false).data;
+}
+
+/// Percentile with numpy's interpolation methods.
+///
+/// `q` may be a scalar (returning a float, as before) or a list/array of
+/// quantiles (returning a 1-D array). `axis=null` flattens the input;
+/// otherwise the selected axis is reduced and quantile count becomes the
+/// trailing dimension. `interpolation` is accepted as the legacy spelling
+/// of `method`.
+public fn percentile(a, q, axis = null, method: string = "linear", interpolation = null) {
+    core.check_array_pub("percentile", a);
+    let how = method;
+    if interpolation != null {
+        how = string(interpolation);
+    }
+    if not (how == "linear" or how == "lower" or how == "higher" or how == "midpoint" or how == "nearest") {
+        throw "percentile: unknown method '" + how + "'";
+    }
+    // Normalise q; keep track of whether the caller wants a scalar back.
+    let qtype = type_of(q);
+    let qlist = list();
+    let scalar_q = true;
+    let k = 0;
+    if qtype == "list" {
+        scalar_q = false;
+        while k < len(q) {
+            qlist.push(core.to_float_safe(q[k]));
+            k += 1;
+        }
+    } elif qtype == "NDArray" {
+        scalar_q = false;
+        while k < q.size() {
+            qlist.push(core.to_float_safe(q.data[k]));
+            k += 1;
+        }
+    } else {
+        qlist.push(core.to_float_safe(q));
+    }
+    k = 0;
+    while k < len(qlist) {
+        if qlist[k] < 0.0 or qlist[k] > 100.0 {
+            throw "percentile: q must be in [0, 100]";
+        }
+        k += 1;
+    }
+    let nq = len(qlist);
+
+    if axis == null {
+        let vals = list();
+        k = 0;
+        while k < len(a.data) {
+            vals.push(core.to_float_safe(a.data[k]));
+            k += 1;
+        }
+        let sorted = pct_sorted(vals);
+        let out = list();
+        k = 0;
+        while k < nq {
+            out.push(pct_from_sorted(sorted, qlist[k], how));
+            k += 1;
+        }
+        if scalar_q {
+            return out[0];
+        }
+        return new NDArray(list(nq), out, "float");
+    }
+
+    let nd = len(a.shape);
+    let ax = rd.normalize_axis("percentile", nd, axis);
+    let split = rd.axis_split(a.shape, ax);
+    let outer = split[0];
+    let n = split[1];
+    let inner = split[2];
+    // numpy prepends the quantile dimension to the reduced shape.
+    let oshape = list();
+    if not scalar_q {
+        oshape.push(nq);
+    }
+    let reduced = rd.reduced_shape(a.shape, ax, false);
+    k = 0;
+    while k < len(reduced) {
+        oshape.push(reduced[k]);
+        k += 1;
+    }
+    let out = list();
+    let qk = 0;
+    while qk < nq {
+        let o = 0;
+        while o < outer {
+            let i = 0;
+            while i < inner {
+                let vals = list();
+                let j = 0;
+                while j < n {
+                    vals.push(core.to_float_safe(a.data[(o * n + j) * inner + i]));
+                    j += 1;
+                }
+                let sorted = pct_sorted(vals);
+                out.push(pct_from_sorted(sorted, qlist[qk], how));
+                i += 1;
+            }
+            o += 1;
+        }
+        qk += 1;
+    }
+    if len(oshape) == 0 {
+        return out[0];
+    }
+    return new NDArray(oshape, out, "float");
 }
 
 /// Alias of percentile (q in [0, 1] for quantile like numpy).
@@ -451,55 +611,243 @@ public fn ema(a, alpha: float) {
 // covariance & correlation
 // ---------------------------------------------------------------------------
 
-/// Sample covariance between two 1-D arrays (ddof = 1).
-public fn cov(x, y) -> float {
-    core.check_array_pub("cov", x);
-    core.check_array_pub("cov", y);
-    if len(x.shape) != 1 {
-        if len(y.shape) != 1 {
-            throw "cov: requires 1-D arrays";
+// Rows of a covariance input: a 1-D array is one variable, a 2-D array
+// contributes each row (rowvar) or each column (not rowvar).
+fn cov_rows(a, rowvar: bool, who: string) -> list {
+    core.check_array_pub(who, a);
+    let nd = len(a.shape);
+    if nd == 1 {
+        let r = list();
+        let i = 0;
+        while i < a.shape[0] {
+            r.push(core.to_float_safe(a.data[i]));
+            i += 1;
         }
+        return list(r);
     }
-    if len(x.shape) != 1 {
-        throw "cov: requires 1-D arrays";
+    if nd == 2 {
+        let rows = list();
+        let cols = a.shape[1];
+        let i = 0;
+        while i < a.shape[0] {
+            let r = list();
+            let j = 0;
+            while j < cols {
+                r.push(core.to_float_safe(a.data[i * cols + j]));
+                j += 1;
+            }
+            rows.push(r);
+            i += 1;
+        }
+        if not rowvar {
+            let cols_as_rows = list();
+            let j = 0;
+            while j < cols {
+                let r = list();
+                i = 0;
+                while i < len(rows) {
+                    r.push(rows[i][j]);
+                    i += 1;
+                }
+                cols_as_rows.push(r);
+                j += 1;
+            }
+            return cols_as_rows;
+        }
+        return rows;
     }
-    if len(y.shape) != 1 {
-        throw "cov: requires 1-D arrays";
-    }
-    if x.shape[0] != y.shape[0] {
-        throw "cov: arrays must have equal length";
-    }
-    let n = x.shape[0];
-    if n < 2 {
-        return nan();
-    }
-    let mx = mean(x, null);
-    let my = mean(y, null);
-    let acc = 0.0;
-    let i = 0;
-    while i < n {
-        acc += (core.to_float_safe(x.data[i]) - mx) * (core.to_float_safe(y.data[i]) - my);
-        i += 1;
-    }
-    return acc / float(n - 1);
+    throw who + ": requires a 1-D or 2-D array";
 }
 
-/// Pearson correlation coefficient (-1..1).
-public fn corrcoef(x, y) -> float {
-    let sx = std(x, 1);
-    let sy = std(y, 1);
-    if sx == 0.0 {
-        if sy == 0.0 {
-            return nan();
+fn cov_weights(w, who: string) -> list {
+    let out = list();
+    if w == null {
+        return out;
+    }
+    let i = 0;
+    if core.is_array(w) {
+        while i < w.size() {
+            out.push(core.to_float_safe(w.data[i]));
+            i += 1;
+        }
+    } elif type_of(w) == "list" {
+        while i < len(w) {
+            out.push(core.to_float_safe(w[i]));
+            i += 1;
+        }
+    } else {
+        throw who + ": weights must be a 1-D array";
+    }
+    return out;
+}
+
+// numpy's weighted covariance kernel. `fw`/`aw` are empty when absent;
+// when both are present, w = fw*aw and the normalization follows numpy's
+// documented `v1 / (v1^2 - ddof*v2)` rule.
+fn cov_core(rows: list, ns: int, ddof: int, fw: list, aw: list) {
+    let nvars = len(rows);
+    if nvars == 0 {
+        return new NDArray(list(0, 0), list(), "float");
+    }
+    let have_fw = len(fw) > 0;
+    let have_aw = len(aw) > 0;
+    let have_w = have_fw or have_aw;
+    let w = list();
+    let w_sum = 0.0;
+    let waw_sum = 0.0;
+    let k = 0;
+    while k < ns {
+        let fv = 1.0;
+        let av = 1.0;
+        if have_fw {
+            fv = fw[k];
+        }
+        if have_aw {
+            av = aw[k];
+        }
+        let wi = fv * av;
+        w.push(wi);
+        w_sum += wi;
+        waw_sum += wi * av;
+        k += 1;
+    }
+    // Per-variable (weighted) means.
+    let avgs = list();
+    let j = 0;
+    while j < nvars {
+        let s = 0.0;
+        k = 0;
+        while k < ns {
+            let wi = 1.0;
+            if have_w {
+                wi = w[k];
+            }
+            s += wi * rows[j][k];
+            k += 1;
+        }
+        let denom = float(ns);
+        if have_w {
+            denom = w_sum;
+        }
+        avgs.push(s / denom);
+        j += 1;
+    }
+    let fact = float(ns - ddof);
+    if have_w {
+        if ddof == 0 {
+            fact = w_sum;
+        } elif not have_aw {
+            fact = w_sum - float(ddof);
+        } else {
+            fact = w_sum - float(ddof) * waw_sum / w_sum;
         }
     }
-    if sx == 0.0 {
-        return nan();
+    if fact <= 0.0 {
+        fact = 0.0;
     }
-    if sy == 0.0 {
-        return nan();
+    let data = list();
+    j = 0;
+    while j < nvars {
+        k = 0;
+        while k < nvars {
+            let s = 0.0;
+            let q = 0;
+            while q < ns {
+                let wi = 1.0;
+                if have_w {
+                    wi = w[q];
+                }
+                s += (rows[j][q] - avgs[j]) * wi * (rows[k][q] - avgs[k]);
+                q += 1;
+            }
+            data.push(s / fact);
+            k += 1;
+        }
+        j += 1;
     }
-    return cov(x, y) / (sx * sy);
+    // numpy squeezes a single-variable covariance into a scalar.
+    if nvars == 1 {
+        return data[0];
+    }
+    return new NDArray(list(nvars, nvars), data, "float");
+}
+
+/// Covariance matrix, following numpy.cov.
+///
+/// Each row of a 2-D input is a variable unless `rowvar=false`. `ddof`
+/// overrides `bias` (which selects 0 or 1). `fweights` (frequencies) and
+/// `aweights` (reliabilities) are applied with numpy's combined-weight
+/// normalization. A single variable yields a scalar, as numpy does.
+public fn cov(x, y = null, rowvar: bool = true, bias: bool = false, ddof = null, fweights = null, aweights = null) {
+    let d = 1;
+    if bias {
+        d = 0;
+    }
+    if ddof != null {
+        d = int(ddof);
+    }
+    let rows = cov_rows(x, rowvar, "cov");
+    if y != null {
+        let yrows = cov_rows(y, rowvar, "cov");
+        let i = 0;
+        while i < len(yrows) {
+            rows.push(yrows[i]);
+            i += 1;
+        }
+    }
+    let ns = len(rows[0]);
+    let i = 0;
+    while i < len(rows) {
+        if len(rows[i]) != ns {
+            throw "cov: all variables must have the same number of observations";
+        }
+        i += 1;
+    }
+    let fw = cov_weights(fweights, "cov");
+    let aw = cov_weights(aweights, "cov");
+    if len(fw) > 0 {
+        if len(fw) != ns {
+            throw "cov: incompatible number of samples and fweights";
+        }
+    }
+    if len(aw) > 0 {
+        if len(aw) != ns {
+            throw "cov: incompatible number of samples and aweights";
+        }
+    }
+    return cov_core(rows, ns, d, fw, aw);
+}
+
+/// Pearson correlation matrix, following numpy.corrcoef.
+public fn corrcoef(x, y = null, rowvar: bool = true, bias: bool = false, ddof = null, fweights = null, aweights = null) {
+    let c = cov(x, y, rowvar, bias, ddof, fweights, aweights);
+    if not core.is_array(c) {
+        // numpy: a scalar covariance is 1 when valid, NaN otherwise.
+        return c / c;
+    }
+    let n = c.shape[0];
+    let data = list();
+    let i = 0;
+    while i < n {
+        let si = mf.m_sqrt(c.data[i * n + i]);
+        let j = 0;
+        while j < n {
+            let sj = mf.m_sqrt(c.data[j * n + j]);
+            let v = c.data[i * n + j] / (si * sj);
+            if not is_nan(v) {
+                if v > 1.0 {
+                    v = 1.0;
+                }
+                if v < -1.0 {
+                    v = -1.0;
+                }
+            }
+            data.push(v);
+            j += 1;
+        }
+        i += 1;
+    }
+    return new NDArray(c.shape, data, "float");
 }
 
 /// Covariance matrix of a 2-D observation matrix (rows = observations,
@@ -553,7 +901,7 @@ fn check_obs(who: string, a) {
 
 /// Spearman rank correlation (handles ties via average ranks).
 public fn spearman(x, y) -> float {
-    return corrcoef(rank_data(x), rank_data(y));
+    return corrcoef(rank_data(x), rank_data(y)).at(list(0, 1));
 }
 
 // Average ranks (1-based) with tie handling.
@@ -954,7 +1302,7 @@ public fn pearson_test(a, b) {
     if n < 3 {
         return err("pearson_test: needs at least three pairs");
     }
-    let r = corrcoef(a, b);
+    let r = corrcoef(a, b).at(list(0, 1));
     let df = float(n - 2);
     let rr = r;
     if rr > 0.9999999999 {

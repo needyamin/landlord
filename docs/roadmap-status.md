@@ -20,12 +20,12 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 | 5 Ufuncs | 12 | **partial** — frexp, ldexp, modf, divmod, fmax, fmin, reduce/accumulate/outer/at; `out=` and `where=` still impossible without operator dispatch (LB-32) | `ufunc.mt` |
 | 6 Reductions & statistics | 10 | **done** — nanquantile, nancumsum/prod, average(weights), histogram (now also with `bins="auto"/"fd"/"sturges"/"scott"/"sqrt"/"doane"/"rice"`), histogram_bin_edges, histogramdd, searchsorted, ediff1d, trapezoid | `aggx.mt` |
 | 7 Random | 10 | **partial** — SeedSequence, PCG32, MT19937 (bit-identical to numpy `RandomState`, verified by `tools/crosscheck_numpy.py`), Generator with 14 methods; PCG64/PCG64DXSM/Philox need a 128-bit state the runtime lacks | `random.mt` |
-| 8 Linear algebra | 14 | **done** — inner, vdot, multi_dot, general einsum (any operand count), einsum_path, batched matmul (already present) | `linalgx.mt` |
+| 8 Linear algebra | 14 | **done** — inner, vdot, multi_dot, general einsum (any operand count), einsum_path, batched matmul, numpy-style `dot` ndim dispatch (legacy scalar form stays as `vdot`) | `linalgx.mt`, `linalg.mt` |
 | 9 FFT | 10 | **done** — fftn/ifftn/rfftn/irfftn, hfft/ihfft, fftfreq/rfftfreq, axis selection, arbitrary lengths (already present) | `fftx.mt` |
 | 10 Polynomials | 8 | **done** — polyadd/sub/mul/div/pow, polycompanion, polyfromroots, polytrim, deriv/integ | `poly.mt` |
 | 11 I/O | 10 | **done** — byte-exact .npy and .npz, loadtxt/savetxt, n-D and all integer/float dtypes | `npyio.mt` |
 | 12 Performance | 10 | **partial** — no SIMD or threads (runtime); benchmark and chunking already present | `cli.mt bench` |
-| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 446 checks, plus `tools/crosscheck_numpy.py`: 183 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
+| 13 Compatibility & validation | 10 | **done** — differential suite 337 → 468 checks, plus `tools/crosscheck_numpy.py`: 210 checks whose expectations come from a real NumPy install (found 5 real defects, see below) | `tests/`, `tools/crosscheck_numpy.py` |
 
 ## Verified against numpy
 
@@ -52,9 +52,25 @@ language cannot express yet (strided views, SIMD/threads, complex dtype).
 
 ## L1 batch (stack roadmap)
 
-Three "no runtime dependency" API-width gaps from `docs/stack-roadmap.md` L1,
+Six "no runtime dependency" API-width gaps from `docs/stack-roadmap.md` L1,
 all implemented and cross-checked against NumPy:
 
+- **L1.1 `dot` matrix semantics** — `dot` now dispatches on ndim like numpy
+  (1-D·1-D → scalar, 2-D·2-D → matrix, 2-D·1-D and 1-D·2-D → 1-D), delegating
+  the matrix cases to `matmul`. The previous scalar form was already exported
+  as `vdot`, so existing callers keep working; `vdot` also flattens 2-D inputs.
+- **L1.2 `percentile` width** — `q` may be a scalar or a list/array; `axis`
+  reduces one dimension (`null` flattens) and the quantile dimension is
+  prepended to the result shape as numpy does. All five `method` modes
+  (`linear`, `lower`, `higher`, `midpoint`, `nearest`, with half-to-even
+  rounding for `nearest`) and the legacy `interpolation` argument are
+  supported. The scalar-`q` scalar-return form is unchanged.
+- **L1.3 `cov` / `corrcoef` matrices** — both now return numpy-shaped
+  covariance/correlation matrices with `rowvar`, `bias`, `ddof` and
+  `fweights`/`aweights` (combined as `w = fweights * aweights`, numpy's
+  `v1/(v1² - ddof·v2)` normalization). A single variable squeezes to a
+  scalar, exactly as numpy does. Internal scalar callers now take the
+  `[0,1]` element explicitly.
 - **L1.9 set operations** — `intersect1d`, `union1d`, `setdiff1d`, `setxor1d`,
   `in1d` (`src/manip.mt`, reusing `unique`). Faithful NumPy semantics
   including the duplicate-carrying `assume_unique=true` result of
@@ -93,7 +109,8 @@ Pinned by 7 differential assertions and 7 NumPy-derived cross-check cases.
 | facade exports | 569 | 681 |
 | public functions | 600 | 706 |
 | self-test checks | 630 | 757 |
-| differential checks | 337 | 446 |
+| differential checks | 337 | 468 |
+| NumPy cross-check cases | 0 | 210 |
 | examples × 3 engines | 10 | 11 |
 
 ## Defects found by the NumPy cross-check
@@ -122,3 +139,12 @@ returns 10). The length is now `ceil((stop-start)/step)` with numpy's exact
 sample formula, verified bit-for-bit by the cross-check. `linspace` likewise
 now pins its last sample to `stop` exactly (numpy's endpoint behaviour)
 instead of accumulating a possible last-ulp drift.
+## Known divergence found but not yet fixed: `round`
+
+`ll.round` rounds ties **half away from zero**; NumPy uses banker's rounding
+(round half to even). `round([0.5, 1.5, 2.5, -0.5])` gives `[1, 2, 3, -1]`
+here and `[0, 2, 2, -0]` in numpy 2.5.5. Found while implementing L1.2; the
+percentile `nearest` path implements banker's rounding locally rather than
+depending on `round`. Not fixed in this batch to avoid changing a global
+behaviour without its own cross-check coverage — track as a follow-up with
+a NumPy-derived tie-case set.

@@ -701,7 +701,7 @@ public fn count_valid_axis(a, axis, keepdims: bool = false) {
 public fn matmul(a, b) {
     return la.matmul(a, b);
 }
-public fn dot(a, b) -> float {
+public fn dot(a, b) {
     return la.dot(a, b);
 }
 public fn outer(a, b) {
@@ -821,8 +821,8 @@ public fn median(a, axis = null, keepdims: bool = false) {
 public fn mode(a) {
     return stats.mode(a);
 }
-public fn percentile(a, q: float) -> float {
-    return stats.percentile(a, q);
+public fn percentile(a, q, axis = null, method: string = "linear", interpolation = null) {
+    return stats.percentile(a, q, axis, method, interpolation);
 }
 public fn quantile(a, q: float) -> float {
     return stats.quantile(a, q);
@@ -860,11 +860,11 @@ public fn moving_average(a, window: int) {
 public fn ema(a, alpha: float) {
     return stats.ema(a, alpha);
 }
-public fn cov(x, y) -> float {
-    return stats.cov(x, y);
+public fn cov(x, y = null, rowvar: bool = true, bias: bool = false, ddof = null, fweights = null, aweights = null) {
+    return stats.cov(x, y, rowvar, bias, ddof, fweights, aweights);
 }
-public fn corrcoef(x, y) -> float {
-    return stats.corrcoef(x, y);
+public fn corrcoef(x, y = null, rowvar: bool = true, bias: bool = false, ddof = null, fweights = null, aweights = null) {
+    return stats.corrcoef(x, y, rowvar, bias, ddof, fweights, aweights);
 }
 public fn cov_matrix(a) {
     return stats.cov_matrix(a);

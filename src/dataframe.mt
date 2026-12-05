@@ -3133,7 +3133,7 @@ public class DataFrame {
                 } else {
                     let xa = new NDArray(list(len(series[a])), core.copy_list(series[a]), "float");
                     let xb = new NDArray(list(len(series[b])), core.copy_list(series[b]), "float");
-                    row.push(st.corrcoef(xa, xb));
+                    row.push(st.corrcoef(xa, xb).at(list(0, 1)));
                 }
                 b += 1;
             }

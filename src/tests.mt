@@ -1386,7 +1386,7 @@ public fn spearman_test(a, b) {
     let ry = rank_with_ties(y)[0];
     let ax = new NDArray(list(n), rx, "float");
     let ay = new NDArray(list(n), ry, "float");
-    let rho = st.corrcoef(ax, ay);
+    let rho = st.corrcoef(ax, ay).at(list(0, 1));
     let rr = rho;
     if rr > 0.9999999999 {
         rr = 0.9999999999;
@@ -1449,7 +1449,7 @@ public fn partial_corr(a, b, controls) {
             } else {
                 let ai = new NDArray(list(n), core.copy_list(cols[i]), "float");
                 let aj = new NDArray(list(n), core.copy_list(cols[j]), "float");
-                data[i * m + j] = st.corrcoef(ai, aj);
+                data[i * m + j] = st.corrcoef(ai, aj).at(list(0, 1));
             }
             j += 1;
         }

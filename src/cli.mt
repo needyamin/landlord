@@ -390,8 +390,8 @@ fn test_stats() {
     check_eq("mode", ll.mode(ll.array(list(3, 1, 3, 2), null)).unwrap(), "3");
     let x = ll.array(list(1.0, 2.0, 3.0, 4.0, 5.0), null);
     let y = ll.array(list(2.0, 4.0, 6.0, 8.0, 10.0), null);
-    check_close("corr exact", ll.corrcoef(x, y), 1.0);
-    check_close("cov slope", ll.cov(x, y), 5.0);
+    check_close("corr exact", ll.corrcoef(x, y).at(list(0, 1)), 1.0);
+    check_close("cov slope", ll.cov(x, y).at(list(0, 1)), 5.0);
     check_eq("cumsum", ll.cumsum(ll.array(list(1.0, 2.0, 3.0), null)).str(), "[1.0, 3.0, 6.0]");
     check_eq("diff", ll.diff(ll.array(list(1.0, 4.0, 9.0), null)).str(), "[3.0, 5.0]");
     check_eq("bincount", ll.bincount(ll.array(list(0, 1, 1), null), 0).str(), "[1, 2]");

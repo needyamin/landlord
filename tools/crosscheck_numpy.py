@@ -216,6 +216,21 @@ def build_registry() -> Registry:
     reg.add("red.argmax", f"ll.argmax({a})", np.argmax(A), kind="scalar")
     reg.add("red.median", f"ll.median({a})", np.median(A), kind="scalar")
     reg.add("red.percentile", f"ll.percentile({a}, 37.5)", np.percentile(A, 37.5), kind="scalar")
+    # L1.2: q list, interpolation methods, axis reduction, legacy spelling.
+    QL = [0.0, 25.0, 50.0, 75.0, 100.0]
+    ql = "list(" + ", ".join(num_lit(q) for q in QL) + ")"
+    reg.add("red.pct_list", f"ll.percentile({a}, {ql})", np.percentile(A, QL))
+    for meth in ["lower", "higher", "midpoint", "nearest"]:
+        reg.add(f"red.pct_{meth}", f"ll.percentile({a}, {ql}, null, \"{meth}\")",
+                np.percentile(A, QL, method=meth))
+    reg.add("red.pct_interp_legacy", f"ll.percentile({a}, {ql}, null, \"linear\", \"lower\")",
+            np.percentile(A, QL, method="lower"))
+    reg.add("red.pct_axis0", f"ll.percentile({m}, 50.0, 0)", np.percentile(M, 50.0, axis=0))
+    reg.add("red.pct_axis1", f"ll.percentile({m}, 25.0, 1)", np.percentile(M, 25.0, axis=1))
+    reg.add("red.pct_axis_qlist", f"ll.percentile({m}, {ql}, 0)",
+            np.percentile(M, QL, axis=0))
+    reg.add("red.pct_axis_qlist1", f"ll.percentile({m}, {ql}, 1)",
+            np.percentile(M, QL, axis=1))
     reg.add("red.quantile", f"ll.quantile({a}, 0.375)", np.quantile(A, 0.375), kind="scalar")
     reg.add("red.ptp", f"ll.ptp({a})", np.ptp(A), kind="scalar")
     reg.add("red.cumsum", f"ll.cumsum({a})", np.cumsum(A))
@@ -262,11 +277,19 @@ def build_registry() -> Registry:
             np.linspace(0.0, 1.0, 0), rtol=0, atol=0)
 
     # --- linalg ------------------------------------------------------------
-    # landlord's dot() flattens both operands and returns a scalar.
+    # dot() now follows numpy's ndim dispatch; the old flattened scalar form
+    # lives on as vdot(). All four dot shapes are pinned against np.dot.
     reg.add("la.dot", f"ll.dot({a}, {b})", np.dot(A, B), kind="scalar")
+    reg.add("la.dot_22", f"ll.dot({m}, {s})", np.dot(M, S))
+    V4 = rng.uniform(-3.0, 3.0, 4)
+    V3 = rng.uniform(-3.0, 3.0, 3)
+    v4, v3 = arr_expr(V4), arr_expr(V3)
+    reg.add("la.dot_21", f"ll.dot({m}, {v4})", np.dot(M, V4))
+    reg.add("la.dot_12", f"ll.dot({v3}, {m})", np.dot(V3, M))
     reg.add("la.matmul", f"ll.matmul({m}, {s})", M @ S)
     reg.add("la.inner", f"ll.inner({a}, {b})", np.inner(A, B), kind="scalar")
     reg.add("la.vdot", f"ll.vdot({a}, {b})", np.vdot(A, B), kind="scalar")
+    reg.add("la.vdot_2d", f"ll.vdot({m}, {s})", np.vdot(M, S), kind="scalar")
     reg.add("la.outer", f"ll.outer({a}, {b})", np.outer(A, B))
     reg.add("la.tensordot", f"ll.tensordot({m}, {s}, 1)", np.tensordot(M, S, axes=1))
     reg.add("la.einsum", f'll.einsum("ij,jk->ik", list({m}, {s}))', np.einsum("ij,jk->ik", M, S))
@@ -350,9 +373,34 @@ def build_registry() -> Registry:
     )
 
     # --- statistics --------------------------------------------------------
-    reg.add("stat.cov", f"ll.cov({a}, {b})", np.cov(A, B)[0, 1], kind="scalar", rtol=1e-9)
-    reg.add("stat.corrcoef", f"ll.corrcoef({a}, {b})", np.corrcoef(A, B)[0, 1],
+    # L1.3: cov/corrcoef now return matrices. The original off-diagonal
+    # checks are kept, with matrix / rowvar / bias / ddof / weight cases
+    # added below.
+    reg.add("stat.cov", f"ll.cov({a}, {b}).at(list(0, 1))", np.cov(A, B)[0, 1],
             kind="scalar", rtol=1e-9)
+    reg.add("stat.corrcoef", f"ll.corrcoef({a}, {b}).at(list(0, 1))",
+            np.corrcoef(A, B)[0, 1], kind="scalar", rtol=1e-9)
+    reg.add("stat.cov_mat", f"ll.cov({a}, {b})", np.cov(A, B))
+    reg.add("stat.corrcoef_mat", f"ll.corrcoef({a}, {b})", np.corrcoef(A, B))
+    reg.add("stat.cov_rows", f"ll.cov({m})", np.cov(M))
+    reg.add("stat.cov_rowvar_false", f"ll.cov({m}, null, false)", np.cov(M, rowvar=False))
+    reg.add("stat.cov_bias", f"ll.cov({m}, null, true, true)", np.cov(M, bias=True))
+    reg.add("stat.cov_ddof0", f"ll.cov({m}, null, true, false, 0)", np.cov(M, ddof=0))
+    reg.add("stat.cov_ddof2", f"ll.cov({m}, null, true, false, 2)", np.cov(M, ddof=2))
+    reg.add("stat.corrcoef_rows", f"ll.corrcoef({m})", np.corrcoef(M))
+    reg.add("stat.corrcoef_rowvar_false", f"ll.corrcoef({m}, null, false)",
+            np.corrcoef(M, rowvar=False))
+    FW = np.array([1, 3, 2, 4, 1, 2, 3], dtype=float)
+    AW = np.array([0.5, 1.5, 2.0, 0.5, 1.0, 3.0, 1.5])
+    fw, aw = arr_expr(FW), arr_expr(AW)
+    reg.add("stat.cov_fw", f"ll.cov({a}, {b}, true, false, null, {fw})",
+            np.cov(A, B, fweights=FW.astype(int)))
+    reg.add("stat.cov_aw", f"ll.cov({a}, {b}, true, false, null, null, {aw})",
+            np.cov(A, B, aweights=AW))
+    reg.add("stat.cov_fw_aw", f"ll.cov({a}, {b}, true, false, null, {fw}, {aw})",
+            np.cov(A, B, fweights=FW.astype(int), aweights=AW))
+    reg.add("stat.cov_fw_aw_ddof0", f"ll.cov({a}, {b}, true, false, 0, {fw}, {aw})",
+            np.cov(A, B, ddof=0, fweights=FW.astype(int), aweights=AW))
     reg.add("stat.average", f"ll.average({a}, null, null, false)", np.average(A),
             kind="scalar")
     w = rng.uniform(0.5, 2.0, 7)
